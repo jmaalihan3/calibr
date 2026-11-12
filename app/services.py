@@ -18,6 +18,22 @@ class InvalidPredictionError(ValueError):
     """Raised when an exam-level predicted score is outside 0..total questions."""
 
 
+class InvalidTopicsError(ValueError):
+    """Raised when an exam is requested with no topics or unknown topics."""
+
+
+def get_topics() -> Dict:
+    """
+    List the topics (units) students can choose exam questions from.
+
+    Used by: routers/exams.py GET /api/exams/topics
+
+    Example response:
+    {"topics": [{"unit": "1", "unit_name": "Analyzing Categorical Data", "count": 20}, ...]}
+    """
+    return {"topics": db.get_available_units()}
+
+
 def _prediction_fields(predicted_score: Optional[int], score: int, total: int) -> Dict:
     """
     Build exam-level prediction fields for result payloads.
@@ -37,13 +53,20 @@ def _prediction_fields(predicted_score: Optional[int], score: int, total: int) -
     }
 
 
-def start_exam(num_questions: int = 5, user_id: str = None) -> Dict:
+def start_exam(num_questions: int = 5, user_id: str = None,
+               units: Optional[List[str]] = None) -> Dict:
     """
     Initialize a new exam with random questions.
     
     Args:
         num_questions: Number of questions to include (default 5)
         user_id: Optional user ID to link exam to (for authenticated users)
+        units: Optional list of units (topics) to draw questions from.
+               None means all units. If the selected units hold fewer
+               questions than requested, the exam uses all of them.
+    
+    Raises:
+        InvalidTopicsError: units is empty or contains an unknown unit
     
     Returns:
         Dictionary containing:
@@ -70,8 +93,17 @@ def start_exam(num_questions: int = 5, user_id: str = None) -> Dict:
         ]
     }
     """
-    # Get random questions from database
-    questions = db.get_random_questions(count=num_questions)
+    if units is not None:
+        units = list(dict.fromkeys(str(u) for u in units))  # de-duplicate, keep order
+        if not units:
+            raise InvalidTopicsError("Select at least one topic")
+        available = {u["unit"] for u in db.get_available_units()}
+        unknown = [u for u in units if u not in available]
+        if unknown:
+            raise InvalidTopicsError(f"Unknown topic(s): {', '.join(unknown)}")
+    
+    # Get random questions from database (restricted to the chosen units)
+    questions = db.get_random_questions(count=num_questions, units=units)
     
     # Extract question IDs for exam record
     question_ids = [q["id"] for q in questions]

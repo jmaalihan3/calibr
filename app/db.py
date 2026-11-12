@@ -21,6 +21,7 @@ Database Selection:
 
 import sqlite3
 import os
+import re
 from contextlib import contextmanager
 from typing import List, Dict, Optional
 import json
@@ -75,81 +76,126 @@ def get_db():
         conn.close()
 
 
-def _load_statcal_questions(cursor):
+# Folder holding one exam file per unit (Markdown with a ```json block, or plain JSON)
+QUESTIONS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                             'exam-questions')
+
+# Characters that Markdown editors/exporters escape with a backslash
+_MARKDOWN_ESCAPE = re.compile(r'\\([\\`*_{}\[\]()#+\-.!<>|~])')
+
+
+def parse_exam_file(filepath: str) -> Dict:
     """
-    Load StatCal categorical data questions from structured markdown file.
-    Called internally by init_db() when database is empty.
+    Parse an exam question file into {"unit", "unit_name", "questions"}.
+
+    Accepts a Markdown file wrapping the JSON in a ```json code block, or a
+    plain JSON file. If the JSON is invalid because a Markdown exporter
+    escaped characters (e.g. ``unit\\_name``, ``\\[``), the escapes are
+    removed and parsing is retried.
+
+    Raises:
+        ValueError: if the file cannot be parsed or lacks required fields
     """
-    import os
-    
-    # Path to questions file
-    filepath = os.path.join(os.path.dirname(os.path.dirname(__file__)), 
-                           'statcal_categorical_data_unit_1_exam_structured.md')
-    
-    if not os.path.exists(filepath):
-        print(f"Warning: {filepath} not found, skipping StatCal questions")
-        return
-    
+    with open(filepath, 'r', encoding='utf-8') as f:
+        content = f.read()
+
+    fence = content.find('```json')
+    if fence != -1:
+        json_start = content.index('\n', fence) + 1
+        json_end = content.find('```', json_start)
+        raw = content[json_start:json_end if json_end != -1 else None]
+    else:
+        raw = content
+
     try:
-        # Read and parse markdown file
-        with open(filepath, 'r') as f:
-            content = f.read()
-        
-        # Extract JSON from markdown code block
-        json_start = content.find('```json\n') + 8
-        json_end = content.find('\n```', json_start)
-        json_content = content[json_start:json_end]
-        data = json.loads(json_content)
-        
-        unit = data['unit']
-        unit_name = data['unit_name']
-        questions = data['questions']
-        
-        placeholder = "%s" if DATABASE_URL else "?"
-        
-        # Insert questions
-        for q in questions:
-            # Extract options text only
-            options = [choice['text'] for choice in q['choices']]
-            
-            # Find correct answer index
-            correct_answer = None
-            explanation = None
-            for idx, choice in enumerate(q['choices']):
-                if choice['is_correct']:
-                    correct_answer = idx
-                    explanation = choice['explanation']
-                    break
-            
-            # Serialize JSON fields
-            options_json = json.dumps(options) if not DATABASE_URL else options
-            choices_json = json.dumps(q['choices'])
-            review_json = json.dumps(q.get('review', {}))
-            
+        data = json.loads(raw)
+    except json.JSONDecodeError:
+        try:
+            data = json.loads(_MARKDOWN_ESCAPE.sub(r'\1', raw))
+        except json.JSONDecodeError as e:
+            raise ValueError(f"{os.path.basename(filepath)}: invalid JSON ({e})") from e
+
+    if not isinstance(data, dict) or 'unit' not in data or not data.get('questions'):
+        raise ValueError(f"{os.path.basename(filepath)}: missing 'unit' or 'questions'")
+    return data
+
+
+def _question_row(q: Dict, unit: str, unit_name: str) -> tuple:
+    """Convert one structured question into a questions-table row tuple."""
+    choices = q['choices']
+    correct_answer = None
+    explanation = None
+    for idx, choice in enumerate(choices):
+        if choice.get('is_correct'):
+            correct_answer = idx
+            explanation = choice.get('explanation')
+            break
+    if correct_answer is None:
+        raise ValueError(f"question {q.get('id')} has no correct choice")
+
+    return (
+        q['question'],
+        json.dumps([choice['text'] for choice in choices]),
+        correct_answer,
+        unit,
+        unit_name,
+        q.get('topic', ''),
+        explanation,
+        json.dumps(choices),
+        json.dumps(q.get('review', {})),
+    )
+
+
+def _load_exam_question_files(cursor, questions_dir: str = None):
+    """
+    Load every exam file in exam-questions/ into the question bank.
+
+    Additive only: a unit is inserted only if no questions for that unit
+    exist yet, so existing question IDs (and exam history pointing at them)
+    are never touched. Adding a new unit = dropping a new file in the folder.
+
+    Called by init_db() on every startup.
+    """
+    questions_dir = questions_dir or QUESTIONS_DIR
+    if not os.path.isdir(questions_dir):
+        print(f"Warning: {questions_dir} not found, no exam questions loaded")
+        return
+
+    placeholder = "%s" if DATABASE_URL else "?"
+    filenames = sorted(f for f in os.listdir(questions_dir) if f.endswith(('.md', '.json')))
+
+    for filename in filenames:
+        filepath = os.path.join(questions_dir, filename)
+        # Parse and build all rows before touching the database, so a bad
+        # file never leaves a half-loaded unit (or an aborted PG transaction)
+        try:
+            data = parse_exam_file(filepath)
+            unit = str(data['unit'])
+            unit_name = data.get('unit_name') or f"Unit {unit}"
+            rows = [_question_row(q, unit, unit_name) for q in data['questions']]
+        except (ValueError, KeyError, TypeError) as e:
+            print(f"Error loading {filename}: {e}")
+            continue
+
+        cursor.execute(
+            f"SELECT COUNT(*) as count FROM questions WHERE unit = {placeholder}",
+            (unit,)
+        )
+        result = cursor.fetchone()
+        existing = result['count'] if DATABASE_URL else result[0]
+        if existing:
+            continue
+
+        for row in rows:
             cursor.execute(
                 f"""
-                INSERT INTO questions 
+                INSERT INTO questions
                 (question_text, options, correct_answer, unit, unit_name, topic, explanation, choices_json, review_json)
-                VALUES ({placeholder}, {placeholder}, {placeholder}, {placeholder}, {placeholder}, {placeholder}, {placeholder}, {placeholder}, {placeholder})
+                VALUES ({", ".join([placeholder] * 9)})
                 """,
-                (
-                    q['question'],
-                    options_json,
-                    correct_answer,
-                    str(unit),
-                    unit_name,
-                    q.get('topic', ''),
-                    explanation,
-                    choices_json,
-                    review_json
-                )
+                row
             )
-        
-        print(f"Loaded {len(questions)} StatCal questions")
-    
-    except Exception as e:
-        print(f"Error loading StatCal questions: {e}")
-        # Continue with fallback questions
+        print(f"Loaded {len(rows)} questions for Unit {unit}: {unit_name} ({filename})")
 
 
 def init_db():
@@ -414,12 +460,9 @@ def init_db():
                 conn.commit()
                 question_count = 0
         
-        # Load StatCal questions if none exist or reload needed
-        if question_count == 0 or needs_reload:
-            print("Loading StatCal categorical data questions...")
-            _load_statcal_questions(cursor)
-            conn.commit()
-            print(f"Loaded StatCal questions successfully")
+        # Load any exam-question files whose unit isn't in the bank yet
+        _load_exam_question_files(cursor)
+        conn.commit()
         
         # Verify questions were loaded
         cursor.execute("SELECT COUNT(*) as count FROM questions")
@@ -503,15 +546,47 @@ def init_db():
                     )
 
 
-def get_random_questions(count: int = 5) -> List[Dict]:
+def get_available_units() -> List[Dict]:
+    """
+    List the units (topics) in the question bank with their question counts.
+
+    Returns:
+        [{"unit": "1", "unit_name": "Analyzing Categorical Data", "count": 20}, ...]
+        sorted by unit number. Questions without a unit are excluded.
+
+    Used by: services.py get_topics() / start_exam() validation
+    """
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute(
+            "SELECT unit, MAX(unit_name) as unit_name, COUNT(*) as count "
+            "FROM questions WHERE unit IS NOT NULL AND unit <> '' GROUP BY unit"
+        )
+        rows = cursor.fetchall()
+
+    units = [
+        {"unit": row["unit"], "unit_name": row["unit_name"], "count": row["count"]}
+        for row in rows
+    ]
+
+    def sort_key(u):
+        return (0, int(u["unit"]), "") if u["unit"].isdigit() else (1, 0, u["unit"])
+
+    return sorted(units, key=sort_key)
+
+
+def get_random_questions(count: int = 5, units: Optional[List[str]] = None) -> List[Dict]:
     """
     Retrieve random questions from the question bank.
     
     Args:
         count: Number of questions to retrieve (default 5)
+        units: Optional list of units to draw from (e.g. ["1", "6"]).
+               None means all units.
     
     Returns:
         List of question dictionaries with id, question_text, options, unit info.
+        May be shorter than count if the selected units have fewer questions.
         Does NOT include correct_answer (security: revealed only after submission).
     
     Used by: services.py start_exam()
@@ -524,9 +599,19 @@ def get_random_questions(count: int = 5) -> List[Dict]:
         # Use appropriate parameter placeholder
         placeholder = "%s" if DATABASE_URL else "?"
         
+        where = ""
+        params: list = []
+        if units is not None:
+            if not units:
+                return []
+            where = f"WHERE unit IN ({', '.join([placeholder] * len(units))}) "
+            params.extend(str(u) for u in units)
+        params.append(count)
+        
         cursor.execute(
-            f"SELECT id, question_text, options, unit, unit_name, choices_json, review_json FROM questions ORDER BY RANDOM() LIMIT {placeholder}",
-            (count,)
+            "SELECT id, question_text, options, unit, unit_name, choices_json, review_json "
+            f"FROM questions {where}ORDER BY RANDOM() LIMIT {placeholder}",
+            tuple(params)
         )
         rows = cursor.fetchall()
         

@@ -59,7 +59,7 @@ def test_start_exam_success(client, mock_services):
     assert len(data['questions']) == 1
     
     # Verify service was called
-    mock_services.start_exam.assert_called_once_with(num_questions=5, user_id=None)
+    mock_services.start_exam.assert_called_once_with(num_questions=5, user_id=None, units=None)
 
 
 def test_start_exam_default_questions(client, mock_services):
@@ -79,7 +79,7 @@ def test_start_exam_default_questions(client, mock_services):
     assert response.status_code == 200
     
     # Verify default count of 5 was used
-    mock_services.start_exam.assert_called_once_with(num_questions=5, user_id=None)
+    mock_services.start_exam.assert_called_once_with(num_questions=5, user_id=None, units=None)
 
 
 def test_start_exam_max_questions(client, mock_services):
@@ -91,7 +91,7 @@ def test_start_exam_max_questions(client, mock_services):
     response = client.post("/api/exams/start", json={"num_questions": 20})
 
     assert response.status_code == 200
-    mock_services.start_exam.assert_called_once_with(num_questions=20, user_id=None)
+    mock_services.start_exam.assert_called_once_with(num_questions=20, user_id=None, units=None)
 
 
 @pytest.mark.parametrize("num_questions", [0, -1, 21, 100])
@@ -305,3 +305,44 @@ def test_cors_headers(client):
     # CORS middleware should set these headers
     # (exact headers depend on request origin)
     assert response.status_code == 200
+
+
+def test_get_topics(client, mock_services):
+    """
+    Test GET /api/exams/topics returns the available topics.
+    """
+    topics = [
+        {"unit": "1", "unit_name": "Analyzing Categorical Data", "count": 20},
+        {"unit": "6", "unit_name": "Study Design", "count": 20},
+    ]
+    mock_services.get_topics.return_value = {"topics": topics}
+
+    response = client.get("/api/exams/topics")
+
+    assert response.status_code == 200
+    assert response.json() == {"topics": topics}
+
+
+def test_start_exam_with_units(client, mock_services):
+    """
+    Test POST /api/exams/start passes the selected units to the service.
+    """
+    mock_services.start_exam.return_value = {"exam_id": 123, "questions": []}
+
+    response = client.post("/api/exams/start", json={"num_questions": 5, "units": ["6"]})
+
+    assert response.status_code == 200
+    mock_services.start_exam.assert_called_once_with(num_questions=5, user_id=None, units=["6"])
+
+
+def test_start_exam_invalid_topics(client, mock_services):
+    """
+    Test POST /api/exams/start returns 400 for empty or unknown topics.
+    """
+    from app.services import InvalidTopicsError
+    mock_services.start_exam.side_effect = InvalidTopicsError("Select at least one topic")
+
+    response = client.post("/api/exams/start", json={"num_questions": 5, "units": []})
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "Select at least one topic"

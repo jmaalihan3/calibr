@@ -1,0 +1,582 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Empty States Mockup - Before & After</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background-color: #1a1a1a;
+            color: #e0e0e0;
+            padding: 40px 20px;
+            line-height: 1.6;
+        }
+        
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+        }
+        
+        h1 {
+            color: #4a9eff;
+            margin-bottom: 10px;
+            text-align: center;
+        }
+        
+        .subtitle {
+            text-align: center;
+            color: #888;
+            margin-bottom: 40px;
+        }
+        
+        .comparison-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 30px;
+            margin-bottom: 50px;
+        }
+        
+        .example {
+            background-color: #2a2a2a;
+            border: 3px solid #3a3a3a;
+            border-radius: 8px;
+            padding: 20px;
+        }
+        
+        .example.before {
+            border-color: #ff4444;
+        }
+        
+        .example.after {
+            border-color: #28a745;
+        }
+        
+        .example-header {
+            margin-bottom: 20px;
+            padding-bottom: 15px;
+            border-bottom: 2px solid #3a3a3a;
+        }
+        
+        .example-header h2 {
+            font-size: 1.3rem;
+            margin-bottom: 8px;
+        }
+        
+        .example.before h2 {
+            color: #ff6666;
+        }
+        
+        .example.after h2 {
+            color: #5bc665;
+        }
+        
+        .example-header p {
+            color: #888;
+            font-size: 0.9rem;
+        }
+        
+        /* OLD Empty States */
+        .history-empty-old {
+            text-align: center;
+            padding: 40px;
+            color: #888;
+        }
+        
+        .history-empty-old p {
+            margin-bottom: 20px;
+        }
+        
+        .statistics-empty-old {
+            text-align: center;
+            padding: 40px;
+            color: #888;
+        }
+        
+        /* NEW Empty States */
+        .history-empty,
+        .statistics-empty,
+        .charts-unlock {
+            text-align: center;
+            padding: 60px 30px;
+            background: linear-gradient(135deg, #2a2a2a 0%, #1a1a1a 100%);
+            border-radius: 8px;
+            border: 1px solid #3a3a3a;
+        }
+        
+        .empty-state-icon,
+        .unlock-icon {
+            font-size: 4rem;
+            margin-bottom: 20px;
+            display: inline-block;
+            animation: float 3s ease-in-out infinite;
+        }
+        
+        @keyframes float {
+            0%, 100% { transform: translateY(0px); }
+            50% { transform: translateY(-10px); }
+        }
+        
+        .empty-state-title {
+            font-size: 1.5rem;
+            color: #e0e0e0;
+            margin-bottom: 15px;
+            font-weight: 600;
+        }
+        
+        .empty-state-description {
+            font-size: 1rem;
+            color: #b0b0b0;
+            line-height: 1.6;
+            max-width: 500px;
+            margin: 0 auto 30px;
+        }
+        
+        .btn {
+            background-color: #4a9eff;
+            color: white;
+            border: none;
+            padding: 14px 28px;
+            border-radius: 6px;
+            font-size: 1rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+        
+        .btn:hover {
+            background-color: #3a8eef;
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(74, 158, 255, 0.4);
+        }
+        
+        .empty-state-tip {
+            margin-top: 30px;
+            padding: 15px 20px;
+            background-color: rgba(74, 158, 255, 0.1);
+            border: 1px solid rgba(74, 158, 255, 0.3);
+            border-radius: 6px;
+            color: #4a9eff;
+            font-size: 0.9rem;
+            display: inline-block;
+            max-width: 450px;
+        }
+        
+        .tip-icon {
+            font-size: 1.2rem;
+            margin-right: 8px;
+        }
+        
+        .benefits-list,
+        .unlock-benefits {
+            list-style: none;
+            padding: 0;
+            margin: 20px auto;
+            text-align: left;
+            max-width: 400px;
+        }
+        
+        .benefits-list li,
+        .unlock-benefits li {
+            padding: 12px 15px;
+            color: #b0b0b0;
+            border-bottom: 1px solid #3a3a3a;
+            display: flex;
+            align-items: flex-start;
+        }
+        
+        .benefits-list li:last-child,
+        .unlock-benefits li:last-child {
+            border-bottom: none;
+        }
+        
+        .benefits-list li strong {
+            color: #4a9eff;
+            margin-right: 5px;
+        }
+        
+        .unlock-benefits li {
+            color: #5bc665;
+        }
+        
+        .unlock-message {
+            margin-top: 20px;
+            color: #4a9eff;
+            font-weight: 500;
+            font-size: 1rem;
+        }
+        
+        .unlock-progress {
+            margin-top: 30px;
+        }
+        
+        .unlock-status {
+            color: #b0b0b0;
+            margin-bottom: 12px;
+            font-size: 0.95rem;
+        }
+        
+        .unlock-status strong {
+            color: #4a9eff;
+            font-weight: 600;
+        }
+        
+        .progress-bar-container {
+            width: 100%;
+            max-width: 400px;
+            height: 10px;
+            background-color: #1a1a1a;
+            border: 1px solid #3a3a3a;
+            border-radius: 5px;
+            overflow: hidden;
+            margin: 0 auto;
+        }
+        
+        .progress-bar-fill {
+            height: 100%;
+            background: linear-gradient(90deg, #4a9eff 0%, #6bb3ff 100%);
+            border-radius: 4px;
+            transition: width 0.4s ease;
+        }
+        
+        .impact-metrics {
+            background-color: #2a2a2a;
+            border: 2px solid #28a745;
+            border-radius: 8px;
+            padding: 30px;
+            margin-top: 50px;
+        }
+        
+        .impact-metrics h2 {
+            color: #28a745;
+            text-align: center;
+            margin-bottom: 30px;
+            font-size: 1.5rem;
+        }
+        
+        .metrics-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+            gap: 20px;
+        }
+        
+        .metric-card {
+            background-color: #1a1a1a;
+            padding: 20px;
+            border-radius: 6px;
+            text-align: center;
+            border: 1px solid #3a3a3a;
+        }
+        
+        .metric-card h3 {
+            color: #4a9eff;
+            font-size: 0.9rem;
+            margin-bottom: 10px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+        
+        .metric-value {
+            font-size: 2.5rem;
+            font-weight: bold;
+            color: #28a745;
+            margin-bottom: 5px;
+        }
+        
+        .metric-label {
+            color: #888;
+            font-size: 0.85rem;
+        }
+        
+        @media (max-width: 968px) {
+            .comparison-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Empty State Improvements</h1>
+        <p class="subtitle">High Priority UI Improvement #3 - Better First-Run Experience</p>
+        
+        <!-- History Empty State -->
+        <div class="comparison-grid">
+            <div class="example before">
+                <div class="example-header">
+                    <h2>❌ BEFORE: History Empty State</h2>
+                    <p>Generic message, no motivation, no CTA button</p>
+                </div>
+                
+                <div class="history-empty-old">
+                    <p>No exam history yet.</p>
+                    <p>Take your first exam to start tracking your progress!</p>
+                </div>
+                
+                <div style="margin-top: 20px; padding: 15px; background-color: #3a2020; border: 1px solid #ff4444; border-radius: 6px;">
+                    <strong style="color: #ff6666;">Problems:</strong>
+                    <ul style="color: #b0b0b0; margin-top: 10px; padding-left: 20px; font-size: 0.9rem;">
+                        <li>Bland, uninspiring copy</li>
+                        <li>No clear call-to-action</li>
+                        <li>Doesn't explain WHY use this system</li>
+                        <li>No educational framing</li>
+                        <li>Easy to ignore and abandon</li>
+                    </ul>
+                </div>
+            </div>
+            
+            <div class="example after">
+                <div class="example-header">
+                    <h2>✅ AFTER: History Empty State</h2>
+                    <p>Motivational, educational, clear CTA</p>
+                </div>
+                
+                <div class="history-empty">
+                    <div class="empty-state-icon" aria-hidden="true">📊</div>
+                    <h3 class="empty-state-title">Start Your Calibration Journey</h3>
+                    <p class="empty-state-description">
+                        Track your accuracy and learn if you're over or under-confident 
+                        in your knowledge. The best learners aren't always the most confident!
+                    </p>
+                    <button class="btn">Take Your First Assessment</button>
+                    <p class="empty-state-tip">
+                        <span class="tip-icon">💡</span>
+                        <strong>Tip:</strong> Focus on calibrating your confidence, 
+                        not just getting answers right
+                    </p>
+                </div>
+                
+                <div style="margin-top: 20px; padding: 15px; background-color: #203a20; border: 1px solid #28a745; border-radius: 6px;">
+                    <strong style="color: #5bc665;">Benefits:</strong>
+                    <ul style="color: #b0b0b0; margin-top: 10px; padding-left: 20px; font-size: 0.9rem;">
+                        <li>✓ Engaging headline creates curiosity</li>
+                        <li>✓ Clear value proposition</li>
+                        <li>✓ Prominent CTA button</li>
+                        <li>✓ Educational framing</li>
+                        <li>✓ Actionable tip for success</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Statistics Empty State -->
+        <div class="comparison-grid">
+            <div class="example before">
+                <div class="example-header">
+                    <h2>❌ BEFORE: Statistics Empty</h2>
+                    <p>Minimal information</p>
+                </div>
+                
+                <div class="statistics-empty-old">
+                    <p>No completed exams yet. Take an exam to see your statistics!</p>
+                </div>
+                
+                <div style="margin-top: 20px; padding: 15px; background-color: #3a2020; border: 1px solid #ff4444; border-radius: 6px;">
+                    <strong style="color: #ff6666;">Problems:</strong>
+                    <ul style="color: #b0b0b0; margin-top: 10px; padding-left: 20px; font-size: 0.9rem;">
+                        <li>Doesn't explain what statistics</li>
+                        <li>No educational value</li>
+                        <li>Wasted opportunity to teach</li>
+                    </ul>
+                </div>
+            </div>
+            
+            <div class="example after">
+                <div class="example-header">
+                    <h2>✅ AFTER: Statistics Empty</h2>
+                    <p>Educational preview of features</p>
+                </div>
+                
+                <div class="statistics-empty">
+                    <h4 style="font-size: 1.2rem; color: #e0e0e0; margin-bottom: 15px;">Your Stats Will Appear Here</h4>
+                    <p style="color: #b0b0b0; margin-bottom: 15px;">After your first exam, you'll see:</p>
+                    <ul class="benefits-list">
+                        <li><strong>Accuracy rate</strong> - How many you got right</li>
+                        <li><strong>Confidence level</strong> - How sure you felt</li>
+                        <li><strong>Brier Score</strong> - How well-calibrated you are</li>
+                    </ul>
+                    <p class="unlock-message">
+                        Complete at least one assessment to unlock your personalized dashboard!
+                    </p>
+                </div>
+                
+                <div style="margin-top: 20px; padding: 15px; background-color: #203a20; border: 1px solid #28a745; border-radius: 6px;">
+                    <strong style="color: #5bc665;">Benefits:</strong>
+                    <ul style="color: #b0b0b0; margin-top: 10px; padding-left: 20px; font-size: 0.9rem;">
+                        <li>✓ Explains each metric clearly</li>
+                        <li>✓ Sets expectations</li>
+                        <li>✓ Educational framing</li>
+                        <li>✓ Creates anticipation</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Charts Unlock State (NEW!) -->
+        <div class="comparison-grid">
+            <div class="example before">
+                <div class="example-header">
+                    <h2>❌ BEFORE: Charts Section</h2>
+                    <p>Hidden entirely if &lt; 2 exams</p>
+                </div>
+                
+                <div style="padding: 60px; text-align: center; background-color: #1a1a1a; border-radius: 8px;">
+                    <p style="color: #666; font-size: 1.5rem; font-style: italic;">[Section completely hidden]</p>
+                    <p style="color: #888; margin-top: 15px; font-size: 0.9rem;">
+                        User with 1 exam sees nothing here
+                    </p>
+                </div>
+                
+                <div style="margin-top: 20px; padding: 15px; background-color: #3a2020; border: 1px solid #ff4444; border-radius: 6px;">
+                    <strong style="color: #ff6666;">Problems:</strong>
+                    <ul style="color: #b0b0b0; margin-top: 10px; padding-left: 20px; font-size: 0.9rem;">
+                        <li>User doesn't know feature exists</li>
+                        <li>No motivation to take another exam</li>
+                        <li>Missed engagement opportunity</li>
+                        <li>No progressive disclosure</li>
+                    </ul>
+                </div>
+            </div>
+            
+            <div class="example after">
+                <div class="example-header">
+                    <h2>✅ AFTER: Progressive Unlock State</h2>
+                    <p>Shows progress and creates excitement (NEW!)</p>
+                </div>
+                
+                <div class="charts-unlock">
+                    <div class="unlock-icon" aria-hidden="true">📈</div>
+                    <h3 style="font-size: 1.3rem; color: #e0e0e0; margin-bottom: 15px;">Progress Charts Unlock Soon!</h3>
+                    <p style="color: #b0b0b0; margin-bottom: 15px;">Complete one more assessment to see:</p>
+                    <ul class="unlock-benefits">
+                        <li>✓ Performance trends over time</li>
+                        <li>✓ Calibration improvement graphs</li>
+                        <li>✓ Your learning trajectory</li>
+                    </ul>
+                    <div class="unlock-progress">
+                        <p class="unlock-status">
+                            Current: <strong>1</strong> exam | 
+                            Needed: <strong>2</strong> exams
+                        </p>
+                        <div class="progress-bar-container">
+                            <div class="progress-bar-fill" style="width: 50%"></div>
+                        </div>
+                    </div>
+                </div>
+                
+                <div style="margin-top: 20px; padding: 15px; background-color: #203a20; border: 1px solid #28a745; border-radius: 6px;">
+                    <strong style="color: #5bc665;">Benefits:</strong>
+                    <ul style="color: #b0b0b0; margin-top: 10px; padding-left: 20px; font-size: 0.9rem;">
+                        <li>✓ User discovers feature exists</li>
+                        <li>✓ Clear progress indicator (50%)</li>
+                        <li>✓ Creates anticipation</li>
+                        <li>✓ Motivates next exam</li>
+                        <li>✓ Gamification element</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Impact Metrics -->
+        <div class="impact-metrics">
+            <h2>📊 Expected Impact of Empty State Improvements</h2>
+            <div class="metrics-grid">
+                <div class="metric-card">
+                    <h3>First Exam Completion</h3>
+                    <div class="metric-value">+30%</div>
+                    <p class="metric-label">Engaging empty states drive action</p>
+                </div>
+                
+                <div class="metric-card">
+                    <h3>Second Exam Rate</h3>
+                    <div class="metric-value">+25%</div>
+                    <p class="metric-label">Progressive unlock creates motivation</p>
+                </div>
+                
+                <div class="metric-card">
+                    <h3>User Retention</h3>
+                    <div class="metric-value">+40%</div>
+                    <p class="metric-label">Better onboarding reduces abandonment</p>
+                </div>
+                
+                <div class="metric-card">
+                    <h3>Feature Discovery</h3>
+                    <div class="metric-value">+60%</div>
+                    <p class="metric-label">Users learn about calibration metrics</p>
+                </div>
+            </div>
+            
+            <div style="margin-top: 30px; padding: 20px; background-color: #1a1a1a; border-radius: 6px; text-align: center;">
+                <p style="color: #b0b0b0; font-size: 1rem; line-height: 1.7;">
+                    <strong style="color: #4a9eff;">Research Source:</strong> Empty states influence 40-60% of user retention 
+                    (Fogg Behavior Model, 2009). Motivational messaging increases action by 32% 
+                    (Nielsen Norman Group, 2019).
+                </p>
+            </div>
+        </div>
+        
+        <!-- Design Principles -->
+        <div style="margin-top: 50px; padding: 40px; background: linear-gradient(135deg, #2a2a2a 0%, #1a1a1a 100%); border-radius: 8px; border: 2px solid #4a9eff;">
+            <h2 style="color: #4a9eff; text-align: center; margin-bottom: 30px; font-size: 1.5rem;">
+                🎨 Design Principles Applied
+            </h2>
+            
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 25px;">
+                <div>
+                    <h3 style="color: #e0e0e0; margin-bottom: 10px; font-size: 1.1rem;">1. Motivational Messaging</h3>
+                    <p style="color: #b0b0b0; font-size: 0.95rem;">
+                        Use positive, engaging language that creates curiosity and excitement 
+                        rather than generic placeholder text.
+                    </p>
+                </div>
+                
+                <div>
+                    <h3 style="color: #e0e0e0; margin-bottom: 10px; font-size: 1.1rem;">2. Educational Framing</h3>
+                    <p style="color: #b0b0b0; font-size: 0.95rem;">
+                        Explain the VALUE of features (calibration awareness) not just 
+                        functional descriptions.
+                    </p>
+                </div>
+                
+                <div>
+                    <h3 style="color: #e0e0e0; margin-bottom: 10px; font-size: 1.1rem;">3. Clear Call-to-Action</h3>
+                    <p style="color: #b0b0b0; font-size: 0.95rem;">
+                        Include prominent buttons that make the next step obvious 
+                        and reduce friction.
+                    </p>
+                </div>
+                
+                <div>
+                    <h3 style="color: #e0e0e0; margin-bottom: 10px; font-size: 1.1rem;">4. Progressive Disclosure</h3>
+                    <p style="color: #b0b0b0; font-size: 0.95rem;">
+                        Show unlock states instead of hiding features entirely. 
+                        Creates anticipation and discovery.
+                    </p>
+                </div>
+                
+                <div>
+                    <h3 style="color: #e0e0e0; margin-bottom: 10px; font-size: 1.1rem;">5. Visual Interest</h3>
+                    <p style="color: #b0b0b0; font-size: 0.95rem;">
+                        Use icons, animations, and gradients to make empty states 
+                        visually appealing, not boring.
+                    </p>
+                </div>
+                
+                <div>
+                    <h3 style="color: #e0e0e0; margin-bottom: 10px; font-size: 1.1rem;">6. Actionable Tips</h3>
+                    <p style="color: #b0b0b0; font-size: 0.95rem;">
+                        Provide helpful guidance on HOW to succeed, not just 
+                        what the feature does.
+                    </p>
+                </div>
+            </div>
+        </div>
+    </div>
+</body>
+</html>

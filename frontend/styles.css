@@ -1408,6 +1408,18 @@ header h1 { font: 1.6rem/1.2 Georgia, serif; color: var(--studio-ink); }
 #home-section h2 { font-size: clamp(2rem, 3vw, 2.8rem); }
 #home-section > .card > p:not(.eyebrow) { max-width: 540px; }
 #num-questions { min-width: 190px; min-height: 46px; }
+.topic-picker { margin: 24px 0 0; padding: 0; border: 0; min-width: 0; }
+.topic-picker legend { padding: 0; margin-bottom: 8px; font-weight: 500; color: var(--studio-ink); }
+.topic-options { display: grid; gap: 8px; max-width: 540px; }
+.topic-option { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--studio-line); border-radius: 7px; background: #fffdf8; color: var(--studio-ink); cursor: pointer; }
+.topic-option:hover { border-color: #8fa08b; }
+.topic-option:has(input:checked) { border-color: var(--studio-forest); background: #eef3ea; }
+.topic-option input { width: 18px; height: 18px; margin: 0; flex-shrink: 0; accent-color: var(--studio-forest); cursor: pointer; }
+.topic-option:has(input:focus-visible) { outline: 2px solid var(--studio-forest); outline-offset: 2px; }
+.topic-name { flex: 1; min-width: 0; }
+.topic-count { font-size: 0.85rem; color: #526055; white-space: nowrap; }
+.topic-status { color: #526055; font-size: 0.95rem; }
+.topic-hint { margin: 8px 0 0; font-size: 0.9rem; color: #9a3b2e; }
 .btn { min-height: 46px; padding: 12px 24px; border-radius: 7px; font-weight: 600; }
 .btn:hover { transform: none; }
 .btn-secondary { background: #eeeee4; color: var(--studio-forest); border: 1px solid var(--studio-line); }

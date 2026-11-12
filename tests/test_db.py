@@ -276,3 +276,107 @@ def test_init_db_idempotent(test_db):
         cursor.execute("SELECT COUNT(*) FROM questions")
         count = cursor.fetchone()[0]
         assert count == count_before
+
+
+def test_init_db_loads_all_exam_question_files(test_db):
+    """
+    Test every unit in exam-questions/ is loaded, including the Unit 6 file
+    whose JSON was exported with Markdown escapes.
+    """
+    units = db.get_available_units()
+
+    assert [u["unit"] for u in units] == ["1", "6"]
+    assert units[0]["unit_name"] == "Analyzing Categorical Data"
+    assert units[1]["unit_name"] == "Study Design"
+    assert all(u["count"] == 20 for u in units)
+
+
+def test_get_random_questions_filtered_by_unit(test_db):
+    """
+    Test questions come only from the requested units.
+    """
+    unit6 = db.get_random_questions(count=20, units=["6"])
+    assert len(unit6) == 20
+    assert {q["unit"] for q in unit6} == {"6"}
+
+    both = db.get_random_questions(count=40, units=["1", "6"])
+    assert {q["unit"] for q in both} == {"1", "6"}
+
+
+def test_get_random_questions_caps_at_available(test_db):
+    """
+    Test asking for more questions than a unit has returns what exists.
+    """
+    questions = db.get_random_questions(count=50, units=["1"])
+    assert len(questions) == 20
+
+
+def test_get_random_questions_empty_units(test_db):
+    """
+    Test an empty unit list returns no questions.
+    """
+    assert db.get_random_questions(count=5, units=[]) == []
+
+
+def test_parse_exam_file_markdown_escaped(tmp_path):
+    """
+    Test Markdown-escaped JSON (\\_, \\[, doubled backslashes) is unescaped.
+    """
+    content = (
+        "```json\n"
+        '{\n  "unit": 7,\n  "unit\\_name": "Test Unit",\n  "questions": \\[\n'
+        '    {"id": 1, "question": "$k^{\\\\\\\\text{th}}$ \\*item\\*", "choices": \\[\n'
+        '      {"id": "A", "text": "a", "is\\_correct": true, "explanation": "e"}\n'
+        "    ]}\n  ]\n}\n```\n"
+    )
+    path = tmp_path / "UNIT7.md"
+    path.write_text(content, encoding="utf-8")
+
+    data = db.parse_exam_file(str(path))
+
+    assert data["unit_name"] == "Test Unit"
+    assert data["questions"][0]["question"] == "$k^{\\text{th}}$ *item*"
+    assert data["questions"][0]["choices"][0]["is_correct"] is True
+
+
+def test_load_exam_question_files_is_additive(test_db, tmp_path):
+    """
+    Test the loader adds new units without touching existing questions,
+    and skips files it cannot parse.
+    """
+    new_unit = {
+        "unit": 2,
+        "unit_name": "New Unit",
+        "questions": [{
+            "id": 1, "topic": "T", "question": "Q?",
+            "choices": [
+                {"id": "A", "text": "no", "is_correct": False, "explanation": "x"},
+                {"id": "B", "text": "yes", "is_correct": True, "explanation": "y"},
+            ],
+        }],
+    }
+    (tmp_path / "UNIT2.json").write_text(json.dumps(new_unit), encoding="utf-8")
+    (tmp_path / "UNIT1_again.json").write_text(
+        json.dumps({**new_unit, "unit": 1, "unit_name": "Dup"}), encoding="utf-8")
+    (tmp_path / "broken.md").write_text("```json\n{not json\n```", encoding="utf-8")
+
+    with db.get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT MAX(id) FROM questions WHERE unit = '1'")
+        unit1_max_id = cursor.fetchone()[0]
+        db._load_exam_question_files(cursor, str(tmp_path))
+        db._load_exam_question_files(cursor, str(tmp_path))  # second run: no duplicates
+
+    units = {u["unit"]: u for u in db.get_available_units()}
+    assert units["2"]["count"] == 1
+    assert units["1"]["count"] == 20  # existing unit untouched
+    assert units["1"]["unit_name"] == "Analyzing Categorical Data"
+
+    q = db.get_random_questions(count=1, units=["2"])[0]
+    assert q["options"] == ["no", "yes"]
+    with db.get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT MAX(id) FROM questions WHERE unit = '1'")
+        assert cursor.fetchone()[0] == unit1_max_id
+        cursor.execute("SELECT correct_answer FROM questions WHERE unit = '2'")
+        assert cursor.fetchone()[0] == 1

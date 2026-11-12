@@ -49,8 +49,10 @@ function init() {
         showSection('login-section');
     });
     
-    // Home section: Start exam button
+    // Home section: Topic picker and start exam button
+    document.getElementById('topic-options').addEventListener('change', updateStartButton);
     document.getElementById('start-btn').addEventListener('click', startExam);
+    loadTopics();
     
     // Exam section: Navigation buttons
     document.getElementById('next-btn').addEventListener('click', nextQuestion);
@@ -120,6 +122,73 @@ function showSection(sectionId) {
 
 
 /**
+ * Load the available topics (units) and render one checkbox per topic.
+ * All topics start checked. If topics can't be loaded, the picker shows a
+ * note and exams draw from all units (no "units" sent to the API).
+ */
+async function loadTopics() {
+    const container = document.getElementById('topic-options');
+    try {
+        const response = await fetch(`${API_BASE}/exams/topics`, { credentials: 'include' });
+        if (!response.ok) throw new Error(response.statusText);
+        const data = await response.json();
+        const topics = data.topics || [];
+        if (topics.length === 0) throw new Error('No topics available');
+        
+        container.innerHTML = '';
+        topics.forEach(topic => {
+            const label = document.createElement('label');
+            label.className = 'topic-option';
+            
+            const checkbox = document.createElement('input');
+            checkbox.type = 'checkbox';
+            checkbox.value = topic.unit;
+            checkbox.checked = true;
+            
+            const name = document.createElement('span');
+            name.className = 'topic-name';
+            name.textContent = `Unit ${topic.unit}: ${topic.unit_name}`;
+            
+            const count = document.createElement('span');
+            count.className = 'topic-count';
+            count.textContent = `${topic.count} question${topic.count === 1 ? '' : 's'}`;
+            
+            label.append(checkbox, name, count);
+            container.appendChild(label);
+        });
+    } catch (error) {
+        console.error('Error loading topics:', error);
+        container.innerHTML = '<span class="topic-status">Topics unavailable. Questions will come from all units.</span>';
+    }
+    updateStartButton();
+}
+
+
+/**
+ * Units checked in the topic picker, or null if the picker has no topics
+ * (in which case the API uses all units).
+ */
+function getSelectedUnits() {
+    const boxes = document.querySelectorAll('#topic-options input[type="checkbox"]');
+    if (boxes.length === 0) return null;
+    return Array.from(boxes).filter(box => box.checked).map(box => box.value);
+}
+
+
+/**
+ * Enable the start button only when at least one topic is selected.
+ */
+function updateStartButton() {
+    const units = getSelectedUnits();
+    const noneSelected = units !== null && units.length === 0;
+    const startBtn = document.getElementById('start-btn');
+    startBtn.disabled = noneSelected;
+    startBtn.textContent = 'Start Exam';
+    document.getElementById('topic-hint').hidden = !noneSelected;
+}
+
+
+/**
  * Start a new exam by calling the API and loading questions.
  * Transitions from home to exam section.
  */
@@ -128,8 +197,11 @@ async function startExam() {
     startBtn.disabled = true;
     startBtn.textContent = 'Loading...';
     
-    // Get selected number of questions
+    // Get selected number of questions and topics
     const numQuestions = parseInt(document.getElementById('num-questions').value);
+    const units = getSelectedUnits();
+    const requestBody = { num_questions: numQuestions };
+    if (units !== null) requestBody.units = units;
     
     try {
         // Call API to start exam
@@ -139,7 +211,7 @@ async function startExam() {
                 'Content-Type': 'application/json'
             },
             credentials: 'include',  // Include cookies for authentication
-            body: JSON.stringify({ num_questions: numQuestions })
+            body: JSON.stringify(requestBody)
         });
         
         if (!response.ok) {
@@ -177,8 +249,7 @@ async function startExam() {
     } catch (error) {
         console.error('Error starting exam:', error);
         alert(`Failed to start exam: ${error.message}\n\nCheck browser console (F12) for details.`);
-        startBtn.disabled = false;
-        startBtn.textContent = 'Start Exam';
+        updateStartButton();
     }
 }
 
@@ -1053,10 +1124,8 @@ function resetToHome() {
     state.predictedScore = null;
     hidePredictionPanel();
     
-    // Reset start button
-    const startBtn = document.getElementById('start-btn');
-    startBtn.disabled = false;
-    startBtn.textContent = 'Start Exam';
+    // Reset start button (stays disabled if no topic is selected)
+    updateStartButton();
     
     // Show home section
     showSection('home-section');

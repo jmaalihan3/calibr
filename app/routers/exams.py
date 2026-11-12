@@ -2,6 +2,7 @@
 Exam API endpoints.
 
 REST API for exam operations:
+- GET /api/exams/topics: List topics (units) questions can be drawn from
 - POST /api/exams/start: Create new exam (anonymous or authenticated)
 - POST /api/exams/{exam_id}/submit: Submit answers
 - GET /api/exams/{exam_id}/results: Retrieve results
@@ -13,9 +14,9 @@ Design: Thin controller layer, delegates to services.py
 
 from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel, Field
-from typing import Dict, Optional
+from typing import Dict, List, Optional
 from app import services
-from app.services import InvalidPredictionError
+from app.services import InvalidPredictionError, InvalidTopicsError
 from app.auth import get_current_user, get_current_user_optional
 
 
@@ -31,8 +32,30 @@ class StartExamRequest(BaseModel):
     
     Fields:
         num_questions: Number of questions to include (default 5, 1-20)
+        units: Optional list of units (topics) to draw from, e.g. ["1", "6"].
+               Omitted/null means all units.
     """
     num_questions: int = Field(5, ge=1, le=MAX_QUESTIONS_PER_EXAM)
+    units: Optional[List[str]] = Field(None, max_length=50)
+
+
+@router.get("/topics")
+async def get_topics():
+    """
+    List the topics (units) exam questions can be drawn from.
+    
+    Response:
+        {
+            "topics": [
+                {"unit": "1", "unit_name": "Analyzing Categorical Data", "count": 20},
+                {"unit": "6", "unit_name": "Study Design", "count": 20}
+            ]
+        }
+    """
+    try:
+        return services.get_topics()
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to load topics: {str(e)}")
 
 
 class SubmitExamRequest(BaseModel):
@@ -69,7 +92,8 @@ async def start_exam(
     
     Request body:
         {
-            "num_questions": 5  // optional, 1-20, defaults to 5
+            "num_questions": 5,      // optional, 1-20, defaults to 5
+            "units": ["1", "6"]      // optional, defaults to all units
         }
     
     Response:
@@ -87,6 +111,7 @@ async def start_exam(
     
     Status codes:
         200: Success
+        400: No topics selected, or an unknown topic
         500: Server error (database issues, etc.)
     
     Note: Questions do not include correct answers (security)
@@ -97,9 +122,12 @@ async def start_exam(
         
         result = services.start_exam(
             num_questions=request.num_questions,
-            user_id=user_id
+            user_id=user_id,
+            units=request.units
         )
         return result
+    except InvalidTopicsError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to start exam: {str(e)}")
 

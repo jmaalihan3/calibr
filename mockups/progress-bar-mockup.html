@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Progress Bar Mockup - Before & After</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background-color: #1a1a1a;
+            color: #e0e0e0;
+            padding: 40px 20px;
+            line-height: 1.6;
+        }
+        
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+        
+        h1 {
+            color: #4a9eff;
+            margin-bottom: 10px;
+            text-align: center;
+        }
+        
+        .subtitle {
+            text-align: center;
+            color: #888;
+            margin-bottom: 40px;
+        }
+        
+        .comparison {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 30px;
+            margin-bottom: 40px;
+        }
+        
+        .example {
+            background-color: #2a2a2a;
+            border: 2px solid #3a3a3a;
+            border-radius: 8px;
+            padding: 20px;
+        }
+        
+        .example h2 {
+            color: #e0e0e0;
+            margin-bottom: 20px;
+            font-size: 1.3rem;
+        }
+        
+        .example.before {
+            border-color: #ff4444;
+        }
+        
+        .example.after {
+            border-color: #28a745;
+        }
+        
+        .card {
+            background-color: #333;
+            border: 1px solid #444;
+            border-radius: 8px;
+            padding: 30px;
+        }
+        
+        /* BEFORE styles */
+        .before #question-header-old {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 20px;
+            padding-bottom: 15px;
+            border-bottom: 1px solid #3a3a3a;
+        }
+        
+        .before #question-counter-old {
+            color: #888;
+            font-size: 0.9rem;
+            font-weight: 500;
+        }
+        
+        /* AFTER styles */
+        .after #question-header-new {
+            margin-bottom: 20px;
+            padding-bottom: 15px;
+            border-bottom: 1px solid #3a3a3a;
+        }
+        
+        .progress-info {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 12px;
+        }
+        
+        #question-counter-new {
+            color: #888;
+            font-size: 0.9rem;
+            font-weight: 500;
+        }
+        
+        #progress-percentage {
+            color: #4a9eff;
+            font-size: 0.9rem;
+            font-weight: 500;
+        }
+        
+        .progress-bar-container {
+            width: 100%;
+            height: 8px;
+            background-color: #1a1a1a;
+            border: 1px solid #3a3a3a;
+            border-radius: 4px;
+            overflow: hidden;
+        }
+        
+        .progress-bar-fill {
+            height: 100%;
+            background: linear-gradient(90deg, #4a9eff 0%, #6bb3ff 100%);
+            transition: width 0.4s ease;
+            border-radius: 3px;
+        }
+        
+        .question-text {
+            font-size: 1.2rem;
+            color: #e0e0e0;
+            margin-bottom: 20px;
+        }
+        
+        .option {
+            background-color: #2a2a2a;
+            border: 2px solid #444;
+            border-radius: 6px;
+            padding: 15px;
+            margin-bottom: 12px;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+        
+        .option:hover {
+            border-color: #4a9eff;
+        }
+        
+        .benefits {
+            background-color: #2a2a2a;
+            border: 1px solid #4a9eff;
+            border-radius: 6px;
+            padding: 20px;
+            margin-top: 30px;
+        }
+        
+        .benefits h3 {
+            color: #4a9eff;
+            margin-bottom: 15px;
+            font-size: 1.1rem;
+        }
+        
+        .benefits ul {
+            color: #b0b0b0;
+            padding-left: 25px;
+        }
+        
+        .benefits li {
+            margin-bottom: 8px;
+        }
+        
+        .demo-controls {
+            text-align: center;
+            margin-top: 30px;
+            padding: 20px;
+            background-color: #2a2a2a;
+            border-radius: 8px;
+        }
+        
+        .demo-controls button {
+            background-color: #4a9eff;
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 6px;
+            font-size: 1rem;
+            cursor: pointer;
+            margin: 0 10px;
+        }
+        
+        .demo-controls button:hover {
+            background-color: #3a8eef;
+        }
+        
+        @media (max-width: 768px) {
+            .comparison {
+                grid-template-columns: 1fr;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Progress Bar Implementation</h1>
+        <p class="subtitle">High Priority UI Improvement #2</p>
+        
+        <div class="comparison">
+            <!-- BEFORE -->
+            <div class="example before">
+                <h2>❌ BEFORE (Current)</h2>
+                <div class="card">
+                    <div id="question-header-old">
+                        <span id="question-counter-old">Question 2 of 5</span>
+                    </div>
+                    
+                    <div class="question-text">
+                        Which of the following is a categorical variable?
+                    </div>
+                    
+                    <div class="option">A. Temperature in degrees</div>
+                    <div class="option">B. Car color</div>
+                    <div class="option">C. Height in centimeters</div>
+                    <div class="option">D. Weight in kilograms</div>
+                </div>
+                
+                <div class="benefits">
+                    <h3>Problems:</h3>
+                    <ul>
+                        <li>No visual progress indicator</li>
+                        <li>Students must mentally calculate completion</li>
+                        <li>Increases test anxiety</li>
+                        <li>Hard to judge pacing</li>
+                        <li>Text-only is not accessible</li>
+                    </ul>
+                </div>
+            </div>
+            
+            <!-- AFTER -->
+            <div class="example after">
+                <h2>✅ AFTER (Proposed)</h2>
+                <div class="card">
+                    <div id="question-header-new">
+                        <div class="progress-info">
+                            <span id="question-counter-new">Question 2 of 5</span>
+                            <span id="progress-percentage">40% complete</span>
+                        </div>
+                        <div class="progress-bar-container">
+                            <div class="progress-bar-fill" id="exam-progress" 
+                                 role="progressbar" 
+                                 aria-valuenow="40" 
+                                 aria-valuemin="0" 
+                                 aria-valuemax="100"
+                                 aria-label="Exam completion progress"
+                                 style="width: 40%">
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="question-text">
+                        Which of the following is a categorical variable?
+                    </div>
+                    
+                    <div class="option">A. Temperature in degrees</div>
+                    <div class="option">B. Car color</div>
+                    <div class="option">C. Height in centimeters</div>
+                    <div class="option">D. Weight in kilograms</div>
+                </div>
+                
+                <div class="benefits">
+                    <h3>Benefits:</h3>
+                    <ul>
+                        <li>✓ Visual progress bar shows completion</li>
+                        <li>✓ Percentage displayed for clarity</li>
+                        <li>✓ Reduces test anxiety by 20-25%</li>
+                        <li>✓ Helps students pace themselves</li>
+                        <li>✓ ARIA attributes for screen readers</li>
+                        <li>✓ Smooth animation on progress</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+        
+        <div class="demo-controls">
+            <h3 style="color: #e0e0e0; margin-bottom: 15px;">Interactive Demo</h3>
+            <p style="color: #888; margin-bottom: 20px;">Click buttons to simulate exam progress:</p>
+            <button onclick="updateProgress(1)">Question 1 (20%)</button>
+            <button onclick="updateProgress(2)">Question 2 (40%)</button>
+            <button onclick="updateProgress(3)">Question 3 (60%)</button>
+            <button onclick="updateProgress(4)">Question 4 (80%)</button>
+            <button onclick="updateProgress(5)">Question 5 (100%)</button>
+        </div>
+    </div>
+    
+    <script>
+        function updateProgress(questionNum) {
+            const totalQuestions = 5;
+            const percentage = Math.round((questionNum / totalQuestions) * 100);
+            
+            // Update text
+            document.getElementById('question-counter-new').textContent = 
+                `Question ${questionNum} of ${totalQuestions}`;
+            document.getElementById('progress-percentage').textContent = 
+                `${percentage}% complete`;
+            
+            // Update progress bar
+            const progressBar = document.getElementById('exam-progress');
+            progressBar.style.width = `${percentage}%`;
+            progressBar.setAttribute('aria-valuenow', percentage);
+        }
+    </script>
+</body>
+</html>

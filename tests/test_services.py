@@ -76,7 +76,7 @@ def test_start_exam(mock_db, mock_questions):
     assert result['questions'] == mock_questions
     
     # Verify database calls
-    mock_db.get_random_questions.assert_called_once_with(count=2)
+    mock_db.get_random_questions.assert_called_once_with(count=2, units=None)
     mock_db.create_exam.assert_called_once_with([1, 2], user_id=None)
 
 
@@ -221,7 +221,7 @@ def test_start_exam_default_question_count(mock_db, mock_questions):
     result = services.start_exam()
     
     # Verify default count of 5 was used
-    mock_db.get_random_questions.assert_called_once_with(count=5)
+    mock_db.get_random_questions.assert_called_once_with(count=5, units=None)
 
 
 # ============================================================================
@@ -278,3 +278,51 @@ def test_get_exam_results_includes_prediction(mock_db, mock_exam_data):
     assert result['predicted_score'] == 1
     assert result['predicted_percentage'] == 50.0
     assert result['prediction_error'] == -1  # underestimated by 1
+
+
+AVAILABLE_UNITS = [
+    {"unit": "1", "unit_name": "Analyzing Categorical Data", "count": 20},
+    {"unit": "6", "unit_name": "Study Design", "count": 20},
+]
+
+
+@patch('app.services.db')
+def test_get_topics(mock_db):
+    """
+    Test get_topics wraps the available units.
+    """
+    mock_db.get_available_units.return_value = AVAILABLE_UNITS
+
+    assert services.get_topics() == {"topics": AVAILABLE_UNITS}
+
+
+@patch('app.services.db')
+def test_start_exam_with_units(mock_db, mock_questions):
+    """
+    Test start_exam restricts questions to the selected units (de-duplicated).
+    """
+    mock_db.get_available_units.return_value = AVAILABLE_UNITS
+    mock_db.get_random_questions.return_value = mock_questions
+    mock_db.create_exam.return_value = 123
+
+    services.start_exam(num_questions=2, units=["6", "6", "1"])
+
+    mock_db.get_random_questions.assert_called_once_with(count=2, units=["6", "1"])
+
+
+@pytest.mark.parametrize("units, message", [
+    ([], "Select at least one topic"),
+    (["1", "9"], "Unknown topic(s): 9"),
+])
+@patch('app.services.db')
+def test_start_exam_invalid_units(mock_db, units, message):
+    """
+    Test start_exam rejects empty or unknown topic selections.
+    """
+    mock_db.get_available_units.return_value = AVAILABLE_UNITS
+
+    with pytest.raises(services.InvalidTopicsError, match=message.replace("(", r"\(").replace(")", r"\)")):
+        services.start_exam(num_questions=5, units=units)
+
+    mock_db.get_random_questions.assert_not_called()
+    mock_db.create_exam.assert_not_called()
