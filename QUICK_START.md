@@ -69,10 +69,9 @@ pip install -r requirements.txt
 ```
 
 ### No questions in database?
-```bash
-# Load the test data
-python load_revised_exam.py statcal_categorical_data_unit_1_exam_structured.md
-```
+Questions load automatically on startup from every file in `exam-questions/`
+(one file per unit). To add a unit, drop its file in that folder and restart
+the server; units already in the database are never reloaded or duplicated.
 
 ### Old format still showing?
 - Clear browser cache
