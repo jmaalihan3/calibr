@@ -82,6 +82,29 @@ def test_start_exam_default_questions(client, mock_services):
     mock_services.start_exam.assert_called_once_with(num_questions=5, user_id=None)
 
 
+def test_start_exam_max_questions(client, mock_services):
+    """
+    Test POST /api/exams/start accepts the maximum of 20 questions.
+    """
+    mock_services.start_exam.return_value = {"exam_id": 123, "questions": []}
+
+    response = client.post("/api/exams/start", json={"num_questions": 20})
+
+    assert response.status_code == 200
+    mock_services.start_exam.assert_called_once_with(num_questions=20, user_id=None)
+
+
+@pytest.mark.parametrize("num_questions", [0, -1, 21, 100])
+def test_start_exam_question_count_out_of_range(client, mock_services, num_questions):
+    """
+    Test POST /api/exams/start rejects question counts outside 1-20.
+    """
+    response = client.post("/api/exams/start", json={"num_questions": num_questions})
+
+    assert response.status_code == 422
+    mock_services.start_exam.assert_not_called()
+
+
 def test_start_exam_error(client, mock_services):
     """
     Test POST /api/exams/start handles service errors.

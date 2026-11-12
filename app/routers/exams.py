@@ -21,15 +21,18 @@ from app.auth import get_current_user, get_current_user_optional
 
 router = APIRouter(prefix="/api/exams", tags=["exams"])
 
+# Maximum number of questions a student can request for one exam
+MAX_QUESTIONS_PER_EXAM = 20
+
 
 class StartExamRequest(BaseModel):
     """
     Request model for starting a new exam.
     
     Fields:
-        num_questions: Number of questions to include (default 5)
+        num_questions: Number of questions to include (default 5, 1-20)
     """
-    num_questions: int = 5
+    num_questions: int = Field(5, ge=1, le=MAX_QUESTIONS_PER_EXAM)
 
 
 class SubmitExamRequest(BaseModel):
@@ -66,7 +69,7 @@ async def start_exam(
     
     Request body:
         {
-            "num_questions": 5  // optional, defaults to 5
+            "num_questions": 5  // optional, 1-20, defaults to 5
         }
     
     Response:

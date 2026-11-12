@@ -148,6 +148,10 @@ async function startExam() {
             try {
                 const errorData = await response.json();
                 errorDetail = errorData.detail || errorData.message || response.statusText;
+                // FastAPI validation errors (422) return a list of error objects
+                if (Array.isArray(errorDetail)) {
+                    errorDetail = errorDetail.map(d => d.msg).join('; ');
+                }
             } catch (e) {
                 // If response is not JSON, use status text
             }

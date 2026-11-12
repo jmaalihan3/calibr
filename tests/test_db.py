@@ -66,10 +66,11 @@ def test_init_db(test_db):
         assert 'exams' in tables
         assert 'exam_answers' in tables
         
-        # Check sample questions were inserted
+        # Check questions were loaded: the bank must cover the
+        # maximum exam length students can choose (20)
         cursor.execute("SELECT COUNT(*) FROM questions")
         count = cursor.fetchone()[0]
-        assert count == 10  # 10 sample questions
+        assert count >= 20
 
 
 def test_get_random_questions(test_db):
@@ -91,6 +92,16 @@ def test_get_random_questions(test_db):
         
         # Should NOT include correct_answer (security)
         assert 'correct_answer' not in question
+
+
+def test_get_random_questions_max_exam_length(test_db):
+    """
+    Test a maximum-length exam (20) gets 20 distinct questions.
+    """
+    questions = db.get_random_questions(count=20)
+    
+    assert len(questions) == 20
+    assert len({q['id'] for q in questions}) == 20
 
 
 def test_get_random_questions_different_results(test_db):
@@ -251,13 +262,17 @@ def test_init_db_idempotent(test_db):
     Test that calling init_db multiple times is safe (idempotent).
     """
     # First initialization already done by fixture
+    with db.get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT COUNT(*) FROM questions")
+        count_before = cursor.fetchone()[0]
     
     # Call again
     db.init_db()
     
-    # Verify still only 10 questions (not duplicated)
+    # Verify question count unchanged (not duplicated)
     with db.get_db() as conn:
         cursor = conn.cursor()
         cursor.execute("SELECT COUNT(*) FROM questions")
         count = cursor.fetchone()[0]
-        assert count == 10
+        assert count == count_before
