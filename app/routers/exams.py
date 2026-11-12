@@ -12,9 +12,10 @@ Design: Thin controller layer, delegates to services.py
 """
 
 from fastapi import APIRouter, HTTPException, Depends
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from typing import Dict, Optional
 from app import services
+from app.services import InvalidPredictionError
 from app.auth import get_current_user, get_current_user_optional
 
 
@@ -41,11 +42,14 @@ class SubmitExamRequest(BaseModel):
         confidence: Dictionary mapping question_id (as string) to confidence
                     1 = Confident, 0 = Not Confident
                     Example: {"5": 1, "7": 0, "3": 1}
+        predicted_score: Optional exam-level prediction of how many questions
+                         the student answered correctly (0..total questions)
     
     Note: JSON object keys are always strings, converted to int in services layer
     """
     answers: Dict[str, int]
     confidence: Dict[str, int] = None
+    predicted_score: Optional[int] = Field(None, ge=0)
 
 
 @router.post("/start")
@@ -116,7 +120,8 @@ async def submit_exam(exam_id: int, request: SubmitExamRequest):
                 "5": 1,  // question_id: confidence (1=Confident, 0=Not Confident)
                 "7": 0,
                 "3": 1
-            }
+            },
+            "predicted_score": 4  // optional: predicted number correct
         }
     
     Response:
@@ -125,6 +130,9 @@ async def submit_exam(exam_id: int, request: SubmitExamRequest):
             "total": 5,
             "percentage": 60.0,
             "brier_score": 0.4,
+            "predicted_score": 4,
+            "predicted_percentage": 80.0,
+            "prediction_error": 1,  // predicted - actual
             "results": [
                 {
                     "question_id": 5,
@@ -143,12 +151,16 @@ async def submit_exam(exam_id: int, request: SubmitExamRequest):
     Status codes:
         200: Success
         404: Exam not found
-        400: Invalid request data
+        400: Invalid request data (e.g. predicted_score > total questions)
         500: Server error
     """
     try:
-        result = services.submit_exam(exam_id, request.answers, request.confidence)
+        result = services.submit_exam(
+            exam_id, request.answers, request.confidence, request.predicted_score
+        )
         return result
+    except InvalidPredictionError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
     except Exception as e:

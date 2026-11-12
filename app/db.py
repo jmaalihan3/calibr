@@ -313,6 +313,7 @@ def init_db():
                 created_at {timestamp_type},
                 completed_at TIMESTAMP,
                 score INTEGER,
+                predicted_score INTEGER,
                 user_id {text_type if not DATABASE_URL else 'UUID'},
                 FOREIGN KEY (user_id) REFERENCES users (id)
             )
@@ -338,6 +339,25 @@ def init_db():
             columns = [row[1] if isinstance(row, tuple) else row['name'] for row in cursor.fetchall()]
             if 'user_id' not in columns:
                 cursor.execute("ALTER TABLE exams ADD COLUMN user_id TEXT")
+        
+        # Migration: Add predicted_score column (exam-level score prediction)
+        if DATABASE_URL:
+            cursor.execute("""
+                DO $$ 
+                BEGIN 
+                    IF NOT EXISTS (
+                        SELECT 1 FROM information_schema.columns 
+                        WHERE table_name='exams' AND column_name='predicted_score'
+                    ) THEN
+                        ALTER TABLE exams ADD COLUMN predicted_score INTEGER;
+                    END IF;
+                END $$;
+            """)
+        else:
+            cursor.execute("PRAGMA table_info(exams)")
+            columns = [row[1] if isinstance(row, tuple) else row['name'] for row in cursor.fetchall()]
+            if 'predicted_score' not in columns:
+                cursor.execute("ALTER TABLE exams ADD COLUMN predicted_score INTEGER")
         
         # Create index on user_id for exam history queries
         cursor.execute("""
@@ -735,17 +755,19 @@ def get_exam_with_answers(exam_id: int) -> Optional[Dict]:
             "user_answers": user_answers,
             "user_confidence": user_confidence,
             "score": exam_dict["score"],
+            "predicted_score": exam_dict.get("predicted_score"),
             "completed_at": exam_dict["completed_at"]
         }
 
 
-def update_exam_score(exam_id: int, score: int):
+def update_exam_score(exam_id: int, score: int, predicted_score: int = None):
     """
-    Update exam with final score and completion time.
+    Update exam with final score, predicted score, and completion time.
     
     Args:
         exam_id: The exam instance ID
         score: Final score (number of correct answers)
+        predicted_score: Student's exam-level prediction of number correct (optional)
     
     Side effects:
         Updates exams table with score and completed_at timestamp
@@ -759,11 +781,10 @@ def update_exam_score(exam_id: int, score: int):
         
         # Use appropriate parameter placeholder
         placeholder = "%s" if DATABASE_URL else "?"
-        placeholders = ", ".join([placeholder] * 3)
-        
         cursor.execute(
-            f"UPDATE exams SET score = {placeholder}, completed_at = {placeholder} WHERE id = {placeholder}",
-            (score, datetime.now().isoformat(), exam_id)
+            f"UPDATE exams SET score = {placeholder}, predicted_score = {placeholder}, "
+            f"completed_at = {placeholder} WHERE id = {placeholder}",
+            (score, predicted_score, datetime.now().isoformat(), exam_id)
         )
 
 
@@ -1133,6 +1154,7 @@ def get_user_exams(user_id: str, limit: int = 50, offset: int = 0) -> List[Dict]
                 created_at,
                 completed_at,
                 score,
+                predicted_score,
                 user_id
             FROM exams
             WHERE user_id = {placeholder}
@@ -1164,13 +1186,20 @@ def get_user_exams(user_id: str, limit: int = 50, offset: int = 0) -> List[Dict]
             if row_dict["score"] is not None and total_questions > 0:
                 percentage = round((row_dict["score"] / total_questions) * 100, 2)
             
+            predicted_score = row_dict.get("predicted_score")
+            predicted_percentage = None
+            if predicted_score is not None and total_questions > 0:
+                predicted_percentage = round((predicted_score / total_questions) * 100, 2)
+            
             exams.append({
                 "id": row_dict["id"],
                 "created_at": row_dict["created_at"],
                 "completed_at": row_dict["completed_at"],
                 "score": row_dict["score"],
                 "total_questions": total_questions,
-                "percentage": percentage
+                "percentage": percentage,
+                "predicted_score": predicted_score,
+                "predicted_percentage": predicted_percentage
             })
         
         return exams
@@ -1220,6 +1249,8 @@ def get_user_exam_trends(user_id: str) -> List[Dict]:
         - average_confidence: Average confidence for this exam
         - brier_score: Brier score for this exam
         - bias_score: Calibration bias for this exam
+        - predicted_score: Exam-level predicted number correct (may be None)
+        - predicted_percentage: Predicted score as percentage (may be None)
         - total_questions: Number of questions in exam
     
     Used by: Longitudinal tracking charts (Phase 3)
@@ -1234,6 +1265,7 @@ def get_user_exam_trends(user_id: str) -> List[Dict]:
             SELECT 
                 e.id as exam_id,
                 e.completed_at,
+                e.predicted_score,
                 ea.question_id,
                 ea.user_answer,
                 ea.confidence,
@@ -1265,6 +1297,7 @@ def get_user_exam_trends(user_id: str) -> List[Dict]:
                 exams_data[exam_id] = {
                     "exam_id": exam_id,
                     "completed_at": row_dict["completed_at"],
+                    "predicted_score": row_dict.get("predicted_score"),
                     "correct_count": 0,
                     "total_questions": 0,
                     "confidence_sum": 0,
@@ -1314,6 +1347,8 @@ def get_user_exam_trends(user_id: str) -> List[Dict]:
             average_confidence = (exam_data["confidence_sum"] / exam_data["confidence_count"]) if exam_data["confidence_count"] > 0 else None
             brier_score = (exam_data["brier_sum"] / exam_data["brier_count"]) if exam_data["brier_count"] > 0 else None
             bias_score = (exam_data["bias_sum"] / exam_data["bias_count"]) if exam_data["bias_count"] > 0 else None
+            predicted_score = exam_data["predicted_score"]
+            predicted_percentage = (predicted_score / exam_data["total_questions"] * 100) if (predicted_score is not None and exam_data["total_questions"] > 0) else None
             
             trends.append({
                 "exam_id": exam_id,
@@ -1323,6 +1358,8 @@ def get_user_exam_trends(user_id: str) -> List[Dict]:
                 "average_confidence": round(average_confidence, 2) if average_confidence is not None else None,
                 "brier_score": round(brier_score, 3) if brier_score is not None else None,
                 "bias_score": round(bias_score, 3) if bias_score is not None else None,
+                "predicted_score": predicted_score,
+                "predicted_percentage": round(predicted_percentage, 2) if predicted_percentage is not None else None,
                 "total_questions": exam_data["total_questions"]
             })
             exam_number += 1

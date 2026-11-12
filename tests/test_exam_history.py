@@ -618,3 +618,54 @@ def test_trends_only_completed_exams(client):
     data = response.json()
     assert len(data["trends"]) == 1
     assert data["trends"][0]["exam_id"] == exam_id
+
+
+def test_prediction_in_history_and_trends(client):
+    """Exam-level predicted score appears in history and trends."""
+    client.post("/api/auth/register", json={
+        "email": "test@example.com",
+        "password": "TestPass123!"
+    })
+    client.post("/api/auth/login", json={
+        "email": "test@example.com",
+        "password": "TestPass123!"
+    })
+
+    exam_response = client.post("/api/exams/start", json={"num_questions": 4})
+    exam_data = exam_response.json()
+    exam_id = exam_data["exam_id"]
+    questions = exam_data["questions"]
+
+    submit = client.post(f"/api/exams/{exam_id}/submit", json={
+        "answers": {str(q["id"]): 0 for q in questions},
+        "confidence": {str(q["id"]): 50 for q in questions},
+        "predicted_score": 3
+    })
+    assert submit.status_code == 200
+    result = submit.json()
+    assert result["predicted_score"] == 3
+    assert result["predicted_percentage"] == 75.0
+    assert result["prediction_error"] == 3 - result["score"]
+
+    history = client.get("/api/exams/history").json()
+    assert history["exams"][0]["predicted_score"] == 3
+    assert history["exams"][0]["predicted_percentage"] == 75.0
+
+    trends = client.get("/api/exams/trends").json()["trends"]
+    assert trends[0]["predicted_score"] == 3
+    assert trends[0]["predicted_percentage"] == 75.0
+
+    results = client.get(f"/api/exams/{exam_id}/results").json()
+    assert results["predicted_score"] == 3
+
+
+def test_prediction_above_total_rejected(client):
+    """Predicting more correct answers than questions returns 400."""
+    exam_data = client.post("/api/exams/start", json={"num_questions": 2}).json()
+    questions = exam_data["questions"]
+
+    response = client.post(f"/api/exams/{exam_data['exam_id']}/submit", json={
+        "answers": {str(q["id"]): 0 for q in questions},
+        "predicted_score": 3
+    })
+    assert response.status_code == 400

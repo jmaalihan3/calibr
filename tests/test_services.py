@@ -108,7 +108,7 @@ def test_submit_exam_all_correct(mock_db, mock_exam_data):
     
     # Verify database calls
     mock_db.save_exam_answers.assert_called_once_with(1, {1: 1, 2: 2}, None)
-    mock_db.update_exam_score.assert_called_once_with(1, 2)
+    mock_db.update_exam_score.assert_called_once_with(1, 2, None)
 
 
 @patch('app.services.db')
@@ -134,7 +134,7 @@ def test_submit_exam_partial_correct(mock_db, mock_exam_data):
     assert result['results'][1]['is_correct'] == False
     
     # Verify score updated
-    mock_db.update_exam_score.assert_called_once_with(1, 1)
+    mock_db.update_exam_score.assert_called_once_with(1, 1, None)
 
 
 @patch('app.services.db')
@@ -222,3 +222,59 @@ def test_start_exam_default_question_count(mock_db, mock_questions):
     
     # Verify default count of 5 was used
     mock_db.get_random_questions.assert_called_once_with(count=5)
+
+
+# ============================================================================
+# Exam-level score prediction
+# ============================================================================
+
+@patch('app.services.db')
+def test_submit_exam_with_prediction(mock_db, mock_exam_data):
+    """Prediction is stored and compared against the actual score."""
+    mock_exam_data['user_answers'] = {1: 1, 2: 0}  # 1 of 2 correct
+    mock_db.get_exam_with_answers.return_value = mock_exam_data
+
+    result = services.submit_exam(exam_id=1, answers={"1": 1, "2": 0}, predicted_score=2)
+
+    assert result['predicted_score'] == 2
+    assert result['predicted_percentage'] == 100.0
+    assert result['prediction_error'] == 1  # overestimated by 1
+    mock_db.update_exam_score.assert_called_once_with(1, 1, 2)
+
+
+@patch('app.services.db')
+def test_submit_exam_without_prediction(mock_db, mock_exam_data):
+    """Prediction fields are None when no prediction is given."""
+    mock_db.get_exam_with_answers.return_value = mock_exam_data
+
+    result = services.submit_exam(exam_id=1, answers={"1": 1, "2": 2})
+
+    assert result['predicted_score'] is None
+    assert result['predicted_percentage'] is None
+    assert result['prediction_error'] is None
+
+
+@patch('app.services.db')
+def test_submit_exam_prediction_out_of_range(mock_db, mock_exam_data):
+    """Prediction greater than total questions is rejected before scoring."""
+    mock_db.get_exam_with_answers.return_value = mock_exam_data
+
+    with pytest.raises(services.InvalidPredictionError):
+        services.submit_exam(exam_id=1, answers={"1": 1, "2": 2}, predicted_score=3)
+
+    mock_db.update_exam_score.assert_not_called()
+
+
+@patch('app.services.db')
+def test_get_exam_results_includes_prediction(mock_db, mock_exam_data):
+    """Stored prediction is returned with results."""
+    mock_exam_data['score'] = 2
+    mock_exam_data['predicted_score'] = 1
+    mock_exam_data['completed_at'] = "2026-10-21T04:22:00"
+    mock_db.get_exam_with_answers.return_value = mock_exam_data
+
+    result = services.get_exam_results(exam_id=1)
+
+    assert result['predicted_score'] == 1
+    assert result['predicted_percentage'] == 50.0
+    assert result['prediction_error'] == -1  # underestimated by 1

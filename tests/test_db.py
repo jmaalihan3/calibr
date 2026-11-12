@@ -228,6 +228,24 @@ def test_update_exam_score(test_db):
         assert row[1] is not None  # completed_at should be set
 
 
+def test_update_exam_score_with_prediction(test_db):
+    """
+    Test predicted_score column exists and round-trips through update/get.
+    """
+    with db.get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute("PRAGMA table_info(exams)")
+        columns = [row[1] for row in cursor.fetchall()]
+        assert 'predicted_score' in columns
+
+    exam_id = db.create_exam([1, 2, 3])
+    db.update_exam_score(exam_id, 2, predicted_score=3)
+
+    exam_data = db.get_exam_with_answers(exam_id)
+    assert exam_data["score"] == 2
+    assert exam_data["predicted_score"] == 3
+
+
 def test_init_db_idempotent(test_db):
     """
     Test that calling init_db multiple times is safe (idempotent).

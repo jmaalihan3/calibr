@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Calibr | Study Studio</title>
-    <link rel="stylesheet" href="/styles.css?v=study-studio-2">
+    <link rel="stylesheet" href="/styles.css?v=study-studio-3">
     <script>
         MathJax = {
             tex: {
@@ -232,6 +232,29 @@
                     </div>
                 </div>
 
+                <!-- Exam-level score prediction, shown after the last answer and before submission. -->
+                <div id="prediction-panel" class="modal" style="display: none;">
+                    <div class="modal-content" role="group" aria-labelledby="prediction-heading">
+                        <div class="modal-body">
+                            <p class="eyebrow">Before you see your results</p>
+                            <h3 id="prediction-heading">How many questions do you think you got right?</h3>
+                            <p id="prediction-subtext" class="text-muted">You answered 5 questions.</p>
+
+                            <div class="confidence-slider-container">
+                                <div class="confidence-slider-labels">
+                                    <span>0</span>
+                                    <span id="prediction-max-label">5</span>
+                                </div>
+                                <input type="range" id="prediction-slider" aria-labelledby="prediction-heading" min="0" max="5" step="1" value="3">
+                                <div class="confidence-slider-value">
+                                    <span id="prediction-value-display" aria-live="polite">3 of 5 (60%)</span>
+                                </div>
+                                <button id="confirm-prediction-btn" class="btn btn-success">Submit Exam</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
                 <div id="exam-actions">
                     <button id="next-btn" class="btn btn-primary">Next Question</button>
                     <button id="submit-btn" class="btn btn-success" style="display: none;">Submit Exam</button>
@@ -272,6 +295,6 @@
     </aside>
     </div>
 
-    <script src="/app.js?v=study-studio-2"></script>
+    <script src="/app.js?v=study-studio-3"></script>
 </body>
 </html>

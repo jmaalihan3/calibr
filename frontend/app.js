@@ -19,6 +19,8 @@ const state = {
     userAnswers: {},            // Map of questionId -> answerIndex
     userConfidence: {},         // Map of questionId -> confidence (0-100 percentage)
     pendingConfidence: false,   // Whether waiting for confidence input
+    predictedScore: null,       // Exam-level prediction: number of questions predicted correct
+    pendingPrediction: false,   // Whether the exam-level prediction panel is open
     // Authentication state
     user: null,                 // Current user object (null if not authenticated)
     csrfToken: null            // CSRF token for authenticated requests
@@ -82,7 +84,16 @@ function init() {
         handleConfidence(confidenceValue);
     });
     
-    // Keyboard shortcut: Enter to confirm confidence
+    // Prediction panel: Slider and confirm button
+    const predictionSlider = document.getElementById('prediction-slider');
+    predictionSlider.addEventListener('input', (e) => {
+        updatePredictionDisplay(parseInt(e.target.value));
+    });
+    document.getElementById('confirm-prediction-btn').addEventListener('click', () => {
+        handlePrediction(parseInt(predictionSlider.value));
+    });
+    
+    // Keyboard shortcut: Enter to confirm confidence / prediction
     document.addEventListener('keydown', handleKeyboardShortcut);
     
     // Check authentication status on page load
@@ -152,6 +163,8 @@ async function startExam() {
         state.userAnswers = {};
         state.userConfidence = {};
         state.pendingConfidence = false;
+        state.predictedScore = null;
+        hidePredictionPanel();
         
         // Show first question
         showSection('exam-section');
@@ -303,9 +316,10 @@ function nextQuestion() {
 
 
 /**
- * Submit exam answers to the API and show results.
+ * Validate the final answer, then ask for an exam-level score prediction.
+ * The actual submission happens in sendSubmission() once the prediction is confirmed.
  */
-async function submitExam() {
+function submitExam() {
     const question = state.questions[state.currentQuestionIndex];
     
     // Validate that last answer is selected
@@ -320,9 +334,84 @@ async function submitExam() {
         return;
     }
     
-    const submitBtn = document.getElementById('submit-btn');
-    submitBtn.disabled = true;
-    submitBtn.textContent = 'Submitting...';
+    showPredictionPanel();
+}
+
+
+/**
+ * Show the exam-level prediction panel ("How many did you get right?").
+ * Hides the question and navigation while the student makes their prediction.
+ */
+function showPredictionPanel() {
+    const total = state.questions.length;
+    const initial = state.predictedScore !== null ? state.predictedScore : Math.ceil(total / 2);
+    
+    const slider = document.getElementById('prediction-slider');
+    slider.max = total;
+    slider.value = initial;
+    document.getElementById('prediction-max-label').textContent = total;
+    document.getElementById('prediction-subtext').textContent =
+        `You answered ${total} question${total === 1 ? '' : 's'}. Predict your score before you see it.`;
+    updatePredictionDisplay(initial);
+    
+    const confirmBtn = document.getElementById('confirm-prediction-btn');
+    confirmBtn.disabled = false;
+    confirmBtn.textContent = 'Submit Exam';
+    
+    document.getElementById('question-content').style.display = 'none';
+    document.getElementById('exam-actions').style.display = 'none';
+    document.getElementById('error-message').style.display = 'none';
+    document.getElementById('prediction-panel').style.display = 'block';
+    state.pendingPrediction = true;
+    slider.focus();
+}
+
+
+/**
+ * Hide the prediction panel and restore the question view.
+ */
+function hidePredictionPanel() {
+    document.getElementById('prediction-panel').style.display = 'none';
+    document.getElementById('question-content').style.display = '';
+    document.getElementById('exam-actions').style.display = '';
+    state.pendingPrediction = false;
+}
+
+
+/**
+ * Update the live prediction readout, e.g. "3 of 5 (60%)".
+ * 
+ * @param {number} value - Predicted number of correct answers
+ */
+function updatePredictionDisplay(value) {
+    const total = state.questions.length;
+    const pct = total > 0 ? Math.round(value / total * 100) : 0;
+    document.getElementById('prediction-value-display').textContent = `${value} of ${total} (${pct}%)`;
+}
+
+
+/**
+ * Record the exam-level prediction and submit the exam.
+ * 
+ * @param {number} predicted - Predicted number of correct answers (0..total)
+ */
+function handlePrediction(predicted) {
+    if (!state.pendingPrediction) {
+        return;
+    }
+    state.predictedScore = predicted;
+    sendSubmission();
+}
+
+
+/**
+ * Submit exam answers, confidence, and the exam-level prediction to the API and show results.
+ */
+async function sendSubmission() {
+    const confirmBtn = document.getElementById('confirm-prediction-btn');
+    confirmBtn.disabled = true;
+    confirmBtn.textContent = 'Submitting...';
+    state.pendingPrediction = false;
     
     try {
         // Convert numeric keys to strings for JSON
@@ -343,7 +432,8 @@ async function submitExam() {
             },
             body: JSON.stringify({ 
                 answers: answersForAPI,
-                confidence: confidenceForAPI 
+                confidence: confidenceForAPI,
+                predicted_score: state.predictedScore
             })
         });
         
@@ -354,6 +444,7 @@ async function submitExam() {
         const results = await response.json();
         
         // Show results
+        hidePredictionPanel();
         showSection('results-section');
         renderResults(results);
         
@@ -362,9 +453,11 @@ async function submitExam() {
         
     } catch (error) {
         console.error('Error submitting exam:', error);
+        // Keep the prediction panel open so the student can retry
         showError('Failed to submit exam. Please try again.');
-        submitBtn.disabled = false;
-        submitBtn.textContent = 'Submit Exam';
+        confirmBtn.disabled = false;
+        confirmBtn.textContent = 'Submit Exam';
+        state.pendingPrediction = true;
     }
 }
 
@@ -445,6 +538,66 @@ function renderResults(data) {
                     </div>
                     <div class="comparison-difference-interpretation">
                         ${differenceIcon} ${differenceLabel}
+                    </div>
+                </div>
+            </div>
+        `;
+    }
+    
+    // Build exam-level prediction vs actual section HTML
+    let predictionSectionHTML = '';
+    if (data.predicted_score !== null && data.predicted_score !== undefined) {
+        const predicted = data.predicted_score;
+        const predictedPct = data.total > 0 ? predicted / data.total * 100 : 0;
+        const actualPct = parseFloat(data.percentage);
+        const error = data.prediction_error !== null && data.prediction_error !== undefined
+            ? data.prediction_error
+            : predicted - data.score;
+        
+        let predictionClass = 'well-calibrated';
+        let predictionLabel = 'Spot on ✓';
+        let predictionIcon = '🎯';
+        if (error > 0) {
+            predictionClass = 'overconfident';
+            predictionLabel = `Overestimated by ${error} question${error === 1 ? '' : 's'}`;
+            predictionIcon = '📈';
+        } else if (error < 0) {
+            predictionClass = 'underconfident';
+            predictionLabel = `Underestimated by ${-error} question${error === -1 ? '' : 's'}`;
+            predictionIcon = '📉';
+        }
+        
+        predictionSectionHTML = `
+            <div class="calibration-comparison prediction-comparison">
+                <h3>Your Prediction vs. Actual Score</h3>
+                
+                <div class="comparison-bar-container">
+                    <div class="comparison-label">
+                        <span class="comparison-label-text">Predicted Score</span>
+                        <span class="comparison-label-value" style="color: #174d3c;">${predicted} / ${data.total} (${predictedPct.toFixed(0)}%)</span>
+                    </div>
+                    <div class="comparison-bar-background">
+                        <div class="comparison-bar-fill comparison-bar-confidence" style="width: ${predictedPct}%;"></div>
+                    </div>
+                </div>
+                
+                <div class="comparison-bar-container">
+                    <div class="comparison-label">
+                        <span class="comparison-label-text">Actual Score</span>
+                        <span class="comparison-label-value" style="color: #236443;">${data.score} / ${data.total} (${actualPct.toFixed(0)}%)</span>
+                    </div>
+                    <div class="comparison-bar-background">
+                        <div class="comparison-bar-fill comparison-bar-accuracy" style="width: ${actualPct}%;"></div>
+                    </div>
+                </div>
+                
+                <div class="comparison-difference ${predictionClass}">
+                    <div class="comparison-difference-label">Difference</div>
+                    <div class="comparison-difference-value">
+                        ${error > 0 ? '+' : ''}${error} question${Math.abs(error) === 1 ? '' : 's'}
+                    </div>
+                    <div class="comparison-difference-interpretation">
+                        ${predictionIcon} ${predictionLabel}
                     </div>
                 </div>
             </div>
@@ -566,6 +719,7 @@ function renderResults(data) {
             <div class="score">${data.score} / ${data.total}</div>
             <div class="percentage">${data.percentage}%</div>
         </div>
+        ${predictionSectionHTML}
         ${comparisonSectionHTML}
         ${calibrationSectionHTML}
     `;
@@ -892,6 +1046,8 @@ function resetToHome() {
     state.userAnswers = {};
     state.userConfidence = {};
     state.pendingConfidence = false;
+    state.predictedScore = null;
+    hidePredictionPanel();
     
     // Reset start button
     const startBtn = document.getElementById('start-btn');
@@ -960,11 +1116,21 @@ function handleConfidence(confidence) {
 
 /**
  * Handle keyboard shortcuts.
- * Enter = Confirm confidence (only when modal is open)
+ * Enter = Confirm confidence or exam-level prediction (only when a panel is open)
  * 
  * @param {KeyboardEvent} event - Keyboard event
  */
 function handleKeyboardShortcut(event) {
+    // Enter confirms the exam-level prediction when that panel is open
+    if (state.pendingPrediction) {
+        if (event.key === 'Enter') {
+            event.preventDefault();
+            const predictionValue = parseInt(document.getElementById('prediction-slider').value);
+            handlePrediction(predictionValue);
+        }
+        return;
+    }
+    
     // Only handle shortcuts when confidence modal is open
     if (!state.pendingConfidence) {
         return;
@@ -1372,6 +1538,9 @@ function renderHistoryItem(exam) {
                 <span>${exam.total_questions} questions</span>
                 <span>•</span>
                 <span>${status}</span>
+                ${exam.predicted_score !== null && exam.predicted_score !== undefined
+                    ? `<span>•</span><span>Predicted ${exam.predicted_score}/${exam.total_questions}</span>`
+                    : ''}
             </div>
         </div>
     `;
@@ -1493,6 +1662,8 @@ function renderPerformanceChart(trends) {
     const labels = trends.map(t => `Exam ${t.exam_number}`);
     const accuracy = trends.map(t => t.accuracy);
     const confidence = trends.map(t => t.average_confidence);
+    const predicted = trends.map(t => (t.predicted_percentage === undefined ? null : t.predicted_percentage));
+    const hasPredictions = predicted.some(v => v !== null);
     
     // Create chart
     performanceChart = new Chart(ctx, {
@@ -1517,7 +1688,19 @@ function renderPerformanceChart(trends) {
                     borderWidth: 2,
                     tension: 0.3,
                     fill: true
-                }
+                },
+                // Exam-level predicted score (only exams with a prediction have points)
+                ...(hasPredictions ? [{
+                    label: 'Predicted Score (%)',
+                    data: predicted,
+                    borderColor: '#895219',
+                    backgroundColor: 'transparent',
+                    borderWidth: 2,
+                    borderDash: [6, 4],
+                    tension: 0.3,
+                    spanGaps: true,
+                    fill: false
+                }] : [])
             ]
         },
         options: {

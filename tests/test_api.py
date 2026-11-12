@@ -130,7 +130,47 @@ def test_submit_exam_success(client, mock_services):
     assert data['percentage'] == 60.0
     
     # Verify service was called
-    mock_services.submit_exam.assert_called_once_with(123, answers, None)
+    mock_services.submit_exam.assert_called_once_with(123, answers, None, None)
+
+
+def test_submit_exam_with_prediction(client, mock_services):
+    """
+    Test POST /api/exams/{exam_id}/submit passes predicted_score to services.
+    """
+    mock_services.submit_exam.return_value = {"score": 1, "total": 2, "percentage": 50.0,
+                                              "predicted_score": 2, "results": []}
+    answers = {"1": 1, "2": 0}
+    response = client.post("/api/exams/123/submit",
+                           json={"answers": answers, "predicted_score": 2})
+
+    assert response.status_code == 200
+    assert response.json()['predicted_score'] == 2
+    mock_services.submit_exam.assert_called_once_with(123, answers, None, 2)
+
+
+def test_submit_exam_negative_prediction_rejected(client, mock_services):
+    """
+    Test negative predicted_score fails request validation.
+    """
+    response = client.post("/api/exams/123/submit",
+                           json={"answers": {"1": 0}, "predicted_score": -1})
+
+    assert response.status_code == 422
+    mock_services.submit_exam.assert_not_called()
+
+
+def test_submit_exam_prediction_out_of_range(client, mock_services):
+    """
+    Test predicted_score above total questions returns 400.
+    """
+    from app.services import InvalidPredictionError
+    mock_services.submit_exam.side_effect = InvalidPredictionError("predicted_score must be between 0 and 1")
+
+    response = client.post("/api/exams/123/submit",
+                           json={"answers": {"1": 0}, "predicted_score": 5})
+
+    assert response.status_code == 400
+    assert "predicted_score" in response.json()['detail']
 
 
 def test_submit_exam_not_found(client, mock_services):

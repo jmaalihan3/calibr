@@ -10,8 +10,31 @@ It handles:
 Design principle: Keep routers thin, business logic here.
 """
 
-from typing import Dict, List
+from typing import Dict, List, Optional
 from app import db
+
+
+class InvalidPredictionError(ValueError):
+    """Raised when an exam-level predicted score is outside 0..total questions."""
+
+
+def _prediction_fields(predicted_score: Optional[int], score: int, total: int) -> Dict:
+    """
+    Build exam-level prediction fields for result payloads.
+    
+    Returns:
+        - predicted_score: Predicted number correct (None if not provided)
+        - predicted_percentage: Prediction as percentage of total
+        - prediction_error: predicted - actual (>0 overestimated, <0 underestimated)
+    """
+    if predicted_score is None:
+        return {"predicted_score": None, "predicted_percentage": None, "prediction_error": None}
+    predicted_percentage = (predicted_score / total * 100) if total > 0 else None
+    return {
+        "predicted_score": predicted_score,
+        "predicted_percentage": round(predicted_percentage, 2) if predicted_percentage is not None else None,
+        "prediction_error": predicted_score - score,
+    }
 
 
 def start_exam(num_questions: int = 5, user_id: str = None) -> Dict:
@@ -62,7 +85,8 @@ def start_exam(num_questions: int = 5, user_id: str = None) -> Dict:
     }
 
 
-def submit_exam(exam_id: int, answers: Dict[str, int], confidence: Dict[str, int] = None) -> Dict:
+def submit_exam(exam_id: int, answers: Dict[str, int], confidence: Dict[str, int] = None,
+                predicted_score: Optional[int] = None) -> Dict:
     """
     Process exam submission, calculate score and Brier Score, and return results.
     
@@ -72,6 +96,7 @@ def submit_exam(exam_id: int, answers: Dict[str, int], confidence: Dict[str, int
                  Example: {"5": 1, "7": 2, "3": 0}
         confidence: Dictionary mapping question_id (as string) -> confidence
                     0-100 = Confidence percentage
+        predicted_score: Optional exam-level prediction of number correct (0..total)
     
     Returns:
         Dictionary containing:
@@ -81,7 +106,12 @@ def submit_exam(exam_id: int, answers: Dict[str, int], confidence: Dict[str, int
         - brier_score: Calibration metric (0=perfect, 1=worst)
         - bias_score: Bias metric (-1 to 1, negative=underconfident, positive=overconfident)
         - average_confidence: Average confidence across all questions (0-100%)
+        - predicted_score / predicted_percentage / prediction_error: Exam-level prediction
         - results: List of result objects with question details
+    
+    Raises:
+        ValueError: If exam not found
+        InvalidPredictionError: If predicted_score is outside 0..total questions
     
     Process:
     1. Convert answer keys to integers
@@ -108,6 +138,11 @@ def submit_exam(exam_id: int, answers: Dict[str, int], confidence: Dict[str, int
     
     if not exam_data:
         raise ValueError(f"Exam {exam_id} not found")
+    
+    if predicted_score is not None and not (0 <= predicted_score <= len(exam_data["questions"])):
+        raise InvalidPredictionError(
+            f"predicted_score must be between 0 and {len(exam_data['questions'])}"
+        )
     
     # Calculate score and build results
     score = 0
@@ -179,7 +214,7 @@ def submit_exam(exam_id: int, answers: Dict[str, int], confidence: Dict[str, int
     average_confidence = (confidence_sum / confidence_count) if confidence_count > 0 else None
     
     # Update exam with final score
-    db.update_exam_score(exam_id, score)
+    db.update_exam_score(exam_id, score, predicted_score)
     
     return {
         "score": score,
@@ -188,6 +223,7 @@ def submit_exam(exam_id: int, answers: Dict[str, int], confidence: Dict[str, int
         "brier_score": round(brier_score, 3) if brier_score is not None else None,
         "bias_score": round(bias_score, 3) if bias_score is not None else None,
         "average_confidence": round(average_confidence, 1) if average_confidence is not None else None,
+        **_prediction_fields(predicted_score, score, total_questions),
         "results": results
     }
 
@@ -284,6 +320,7 @@ def get_exam_results(exam_id: int) -> Dict:
         "brier_score": round(brier_score, 3) if brier_score is not None else None,
         "bias_score": round(bias_score, 3) if bias_score is not None else None,
         "average_confidence": round(average_confidence, 1) if average_confidence is not None else None,
+        **_prediction_fields(exam_data.get("predicted_score"), score, total_questions),
         "results": results,
         "completed_at": exam_data["completed_at"]
     }
