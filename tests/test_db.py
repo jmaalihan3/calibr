@@ -380,3 +380,21 @@ def test_load_exam_question_files_is_additive(test_db, tmp_path):
         assert cursor.fetchone()[0] == unit1_max_id
         cursor.execute("SELECT correct_answer FROM questions WHERE unit = '2'")
         assert cursor.fetchone()[0] == 1
+
+
+def test_topic_predictions_round_trip(test_db):
+    """Topic predictions save, load, and appear in get_exam_with_answers."""
+    exam_id = db.create_exam([1, 2, 3])
+    assert db.get_topic_predictions(exam_id) == {}
+
+    db.save_topic_predictions(exam_id, {"1": 2, "6": 1})
+    assert db.get_topic_predictions(exam_id) == {"1": 2, "6": 1}
+    assert db.get_exam_with_answers(exam_id)["topic_predictions"] == {"1": 2, "6": 1}
+
+
+def test_topic_predictions_resave_replaces(test_db):
+    """Saving again replaces earlier predictions instead of adding to them."""
+    exam_id = db.create_exam([1, 2, 3])
+    db.save_topic_predictions(exam_id, {"1": 2, "6": 1})
+    db.save_topic_predictions(exam_id, {"1": 0})
+    assert db.get_topic_predictions(exam_id) == {"1": 0}

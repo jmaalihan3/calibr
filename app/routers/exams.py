@@ -4,6 +4,7 @@ Exam API endpoints.
 REST API for exam operations:
 - GET /api/exams/topics: List topics (units) questions can be drawn from
 - POST /api/exams/start: Create new exam (anonymous or authenticated)
+- POST /api/exams/{exam_id}/topic-predictions: Predict correct answers per topic (before answering)
 - POST /api/exams/{exam_id}/submit: Submit answers
 - GET /api/exams/{exam_id}/results: Retrieve results
 - GET /api/exams/history: Get user's exam history (authenticated)
@@ -14,9 +15,14 @@ Design: Thin controller layer, delegates to services.py
 
 from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel, Field
-from typing import Dict, List, Optional
+from typing import Annotated, Dict, List, Optional
 from app import services
-from app.services import InvalidPredictionError, InvalidTopicsError
+from app.services import (
+    ExamAlreadyCompletedError,
+    InvalidPredictionError,
+    InvalidTopicPredictionError,
+    InvalidTopicsError,
+)
 from app.auth import get_current_user, get_current_user_optional
 
 
@@ -130,6 +136,58 @@ async def start_exam(
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to start exam: {str(e)}")
+
+
+class TopicPredictionsRequest(BaseModel):
+    """
+    Request model for topic-level predictions, made before answering.
+    
+    Fields:
+        predictions: Dictionary mapping unit (as string) to the number of that
+                     unit's questions the student predicts they will get right
+                     Example: {"1": 2, "6": 3}
+    """
+    predictions: Dict[str, Annotated[int, Field(ge=0)]] = Field(..., max_length=50)
+
+
+@router.post("/{exam_id}/topic-predictions")
+async def save_topic_predictions(exam_id: int, request: TopicPredictionsRequest):
+    """
+    Record how many questions the student predicts they will get right in each
+    topic (unit) of the exam. Must be called before the exam is submitted;
+    calling it again before submission replaces the earlier predictions.
+    
+    Request body:
+        {
+            "predictions": {"1": 2, "6": 3}  // unit: predicted number correct
+        }
+    
+    Response:
+        {
+            "exam_id": 123,
+            "topic_predictions": [
+                {"unit": "1", "unit_name": "Analyzing Categorical Data", "total": 3, "predicted": 2},
+                {"unit": "6", "unit_name": "Study Design", "total": 4, "predicted": 3}
+            ]
+        }
+    
+    Status codes:
+        200: Success
+        400: Unit not in this exam, or prediction above that unit's question count
+        404: Exam not found
+        409: Exam already submitted
+        422: Negative prediction / malformed body
+    """
+    try:
+        return services.save_topic_predictions(exam_id, request.predictions)
+    except ExamAlreadyCompletedError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    except InvalidTopicPredictionError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to save topic predictions: {str(e)}")
 
 
 @router.post("/{exam_id}/submit")

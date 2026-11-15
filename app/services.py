@@ -22,6 +22,14 @@ class InvalidTopicsError(ValueError):
     """Raised when an exam is requested with no topics or unknown topics."""
 
 
+class InvalidTopicPredictionError(ValueError):
+    """Raised when topic predictions name a unit not in the exam or exceed its question count."""
+
+
+class ExamAlreadyCompletedError(ValueError):
+    """Raised when topic predictions are sent for an exam that has already been submitted."""
+
+
 def get_topics() -> Dict:
     """
     List the topics (units) students can choose exam questions from.
@@ -50,6 +58,118 @@ def _prediction_fields(predicted_score: Optional[int], score: int, total: int) -
         "predicted_score": predicted_score,
         "predicted_percentage": round(predicted_percentage, 2) if predicted_percentage is not None else None,
         "prediction_error": predicted_score - score,
+    }
+
+
+def _unit_sort_key(unit: str):
+    """Order units numerically when possible ("2" before "10"), others after."""
+    return (0, int(unit), "") if unit.isdigit() else (1, 0, unit)
+
+
+def _exam_topics(questions: Dict) -> Dict[str, Dict]:
+    """
+    Group an exam's questions by unit.
+    
+    Args:
+        questions: question_id -> question data (as from db.get_exam_with_answers)
+    
+    Returns:
+        {unit: {"unit_name": ..., "question_ids": [...]}} ordered by unit
+    """
+    topics: Dict[str, Dict] = {}
+    for question_id, question_data in questions.items():
+        unit = str(question_data.get("unit") or "")
+        topic = topics.setdefault(unit, {"unit_name": question_data.get("unit_name"), "question_ids": []})
+        topic["question_ids"].append(question_id)
+    return {u: topics[u] for u in sorted(topics, key=_unit_sort_key)}
+
+
+def _topic_prediction_fields(questions: Dict, results: List[Dict],
+                             predictions: Optional[Dict[str, int]]) -> List[Dict]:
+    """
+    Build the per-topic predicted-vs-actual breakdown for result payloads.
+    
+    Returns one entry per unit in the exam (empty list if no predictions were made):
+        - unit, unit_name
+        - total: questions from this unit in the exam
+        - correct: questions from this unit answered correctly
+        - predicted: predicted number correct (None if this unit has no prediction)
+        - predicted_percentage / actual_percentage
+        - prediction_error: predicted - correct (>0 overestimated, <0 underestimated)
+    """
+    if not predictions:
+        return []
+    correct_ids = {r["question_id"] for r in results if r["is_correct"]}
+    breakdown = []
+    for unit, topic in _exam_topics(questions).items():
+        total = len(topic["question_ids"])
+        correct = sum(1 for qid in topic["question_ids"] if qid in correct_ids)
+        predicted = predictions.get(unit)
+        breakdown.append({
+            "unit": unit,
+            "unit_name": topic["unit_name"],
+            "total": total,
+            "correct": correct,
+            "predicted": predicted,
+            "predicted_percentage": round(predicted / total * 100, 2) if predicted is not None and total else None,
+            "actual_percentage": round(correct / total * 100, 2) if total else None,
+            "prediction_error": predicted - correct if predicted is not None else None,
+        })
+    return breakdown
+
+
+def save_topic_predictions(exam_id: int, predictions: Dict[str, int]) -> Dict:
+    """
+    Record the student's per-topic predictions, made before answering any questions.
+    
+    Args:
+        exam_id: The exam instance ID
+        predictions: {unit: predicted number correct}, e.g. {"1": 2, "6": 3}
+    
+    Returns:
+        {"exam_id": ..., "topic_predictions": [{"unit", "unit_name", "total", "predicted"}, ...]}
+    
+    Raises:
+        ValueError: exam not found
+        ExamAlreadyCompletedError: the exam has already been submitted
+        InvalidTopicPredictionError: unknown unit, or a value outside 0..questions in that unit
+    
+    Used by: routers/exams.py POST /api/exams/{exam_id}/topic-predictions
+    """
+    exam_data = db.get_exam_with_answers(exam_id)
+    if not exam_data:
+        raise ValueError(f"Exam {exam_id} not found")
+    if exam_data.get("completed_at") is not None:
+        raise ExamAlreadyCompletedError("Topic predictions must be made before the exam is submitted")
+    
+    topics = _exam_topics(exam_data["questions"])
+    normalized = {str(unit): value for unit, value in predictions.items()}
+    if not normalized:
+        raise InvalidTopicPredictionError("Provide a prediction for at least one topic")
+    
+    unknown = [u for u in normalized if u not in topics]
+    if unknown:
+        raise InvalidTopicPredictionError(f"Topic(s) not in this exam: {', '.join(unknown)}")
+    for unit, value in normalized.items():
+        total = len(topics[unit]["question_ids"])
+        if not (0 <= value <= total):
+            raise InvalidTopicPredictionError(
+                f"Prediction for unit {unit} must be between 0 and {total}"
+            )
+    
+    db.save_topic_predictions(exam_id, normalized)
+    
+    return {
+        "exam_id": exam_id,
+        "topic_predictions": [
+            {
+                "unit": unit,
+                "unit_name": topic["unit_name"],
+                "total": len(topic["question_ids"]),
+                "predicted": normalized.get(unit),
+            }
+            for unit, topic in topics.items()
+        ],
     }
 
 
@@ -139,6 +259,7 @@ def submit_exam(exam_id: int, answers: Dict[str, int], confidence: Dict[str, int
         - bias_score: Bias metric (-1 to 1, negative=underconfident, positive=overconfident)
         - average_confidence: Average confidence across all questions (0-100%)
         - predicted_score / predicted_percentage / prediction_error: Exam-level prediction
+        - topic_predictions: Per-topic predicted vs actual (empty if none were made)
         - results: List of result objects with question details
     
     Raises:
@@ -256,6 +377,9 @@ def submit_exam(exam_id: int, answers: Dict[str, int], confidence: Dict[str, int
         "bias_score": round(bias_score, 3) if bias_score is not None else None,
         "average_confidence": round(average_confidence, 1) if average_confidence is not None else None,
         **_prediction_fields(predicted_score, score, total_questions),
+        "topic_predictions": _topic_prediction_fields(
+            exam_data["questions"], results, exam_data.get("topic_predictions")
+        ),
         "results": results
     }
 
@@ -353,6 +477,9 @@ def get_exam_results(exam_id: int) -> Dict:
         "bias_score": round(bias_score, 3) if bias_score is not None else None,
         "average_confidence": round(average_confidence, 1) if average_confidence is not None else None,
         **_prediction_fields(exam_data.get("predicted_score"), score, total_questions),
+        "topic_predictions": _topic_prediction_fields(
+            exam_data["questions"], results, exam_data.get("topic_predictions")
+        ),
         "results": results,
         "completed_at": exam_data["completed_at"]
     }

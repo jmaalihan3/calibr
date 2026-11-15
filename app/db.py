@@ -424,6 +424,24 @@ def init_db():
             )
         """)
         
+        # Topic-level predictions: before answering, the student predicts how many
+        # questions from each unit (topic) in the exam they will get right
+        cursor.execute(f"""
+            CREATE TABLE IF NOT EXISTS exam_topic_predictions (
+                id {id_type},
+                exam_id INTEGER NOT NULL,
+                unit TEXT NOT NULL,
+                predicted_correct INTEGER NOT NULL,
+                created_at {timestamp_type},
+                UNIQUE (exam_id, unit),
+                FOREIGN KEY (exam_id) REFERENCES exams (id)
+            )
+        """)
+        cursor.execute("""
+            CREATE INDEX IF NOT EXISTS idx_exam_topic_predictions_exam_id
+            ON exam_topic_predictions (exam_id)
+        """)
+        
         # Check if questions need to be loaded or reloaded
         cursor.execute("SELECT COUNT(*) as count FROM questions")
         count_result = cursor.fetchone()
@@ -841,8 +859,53 @@ def get_exam_with_answers(exam_id: int) -> Optional[Dict]:
             "user_confidence": user_confidence,
             "score": exam_dict["score"],
             "predicted_score": exam_dict.get("predicted_score"),
+            "topic_predictions": _fetch_topic_predictions(cursor, exam_id),
             "completed_at": exam_dict["completed_at"]
         }
+
+
+def _fetch_topic_predictions(cursor, exam_id: int) -> Dict[str, int]:
+    """Read an exam's topic predictions as {unit: predicted_correct} using an open cursor."""
+    placeholder = "%s" if DATABASE_URL else "?"
+    cursor.execute(
+        f"SELECT unit, predicted_correct FROM exam_topic_predictions WHERE exam_id = {placeholder}",
+        (exam_id,)
+    )
+    return {str(row["unit"]): row["predicted_correct"] for row in cursor.fetchall()}
+
+
+def save_topic_predictions(exam_id: int, predictions: Dict[str, int]):
+    """
+    Store an exam's topic-level predictions, replacing any saved earlier.
+    
+    Args:
+        exam_id: The exam instance ID
+        predictions: {unit: predicted number correct for that unit}
+    
+    Used by: services.py save_topic_predictions()
+    """
+    with get_db() as conn:
+        cursor = conn.cursor()
+        placeholder = "%s" if DATABASE_URL else "?"
+        cursor.execute(
+            f"DELETE FROM exam_topic_predictions WHERE exam_id = {placeholder}",
+            (exam_id,)
+        )
+        for unit, predicted in predictions.items():
+            cursor.execute(
+                f"INSERT INTO exam_topic_predictions (exam_id, unit, predicted_correct) "
+                f"VALUES ({placeholder}, {placeholder}, {placeholder})",
+                (exam_id, str(unit), predicted)
+            )
+
+
+def get_topic_predictions(exam_id: int) -> Dict[str, int]:
+    """
+    Get an exam's topic-level predictions as {unit: predicted_correct}.
+    Empty dict if none were made.
+    """
+    with get_db() as conn:
+        return _fetch_topic_predictions(conn.cursor(), exam_id)
 
 
 def update_exam_score(exam_id: int, score: int, predicted_score: int = None):
@@ -1208,7 +1271,8 @@ def cleanup_expired_sessions():
 
 def get_user_exams(user_id: str, limit: int = 50, offset: int = 0) -> List[Dict]:
     """
-    Retrieve exam history for a user.
+    Retrieve exam history for a user. Only submitted (completed) exams are
+    included; in-progress exams never appear in history.
     
     Args:
         user_id: User UUID
@@ -1219,12 +1283,12 @@ def get_user_exams(user_id: str, limit: int = 50, offset: int = 0) -> List[Dict]
         List of exam dicts with:
         - id: Exam ID
         - created_at: Start timestamp
-        - completed_at: Completion timestamp (may be None)
-        - score: Final score (may be None if not completed)
+        - completed_at: Completion timestamp
+        - score: Final score
         - total_questions: Number of questions in exam
-        - percentage: Score percentage (may be None if not completed)
+        - percentage: Score percentage
     
-    Ordered by created_at DESC (newest first).
+    Ordered by completed_at DESC (most recently completed first).
     
     Used by: services.py get_user_exam_history()
     """
@@ -1242,8 +1306,8 @@ def get_user_exams(user_id: str, limit: int = 50, offset: int = 0) -> List[Dict]
                 predicted_score,
                 user_id
             FROM exams
-            WHERE user_id = {placeholder}
-            ORDER BY created_at DESC
+            WHERE user_id = {placeholder} AND completed_at IS NOT NULL
+            ORDER BY completed_at DESC, id DESC
             LIMIT {placeholder} OFFSET {placeholder}
         """, (user_id, limit, offset))
         
@@ -1292,13 +1356,13 @@ def get_user_exams(user_id: str, limit: int = 50, offset: int = 0) -> List[Dict]
 
 def get_user_exam_count(user_id: str) -> int:
     """
-    Get total number of exams for a user.
+    Get total number of completed exams for a user (matches get_user_exams).
     
     Args:
         user_id: User UUID
     
     Returns:
-        Total number of exams
+        Total number of completed exams
     
     Used by: Pagination logic
     """
@@ -1307,7 +1371,7 @@ def get_user_exam_count(user_id: str) -> int:
         placeholder = "%s" if DATABASE_URL else "?"
         
         cursor.execute(
-            f"SELECT COUNT(*) as count FROM exams WHERE user_id = {placeholder}",
+            f"SELECT COUNT(*) as count FROM exams WHERE user_id = {placeholder} AND completed_at IS NOT NULL",
             (user_id,)
         )
         result = cursor.fetchone()

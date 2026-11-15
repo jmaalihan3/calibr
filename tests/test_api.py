@@ -346,3 +346,56 @@ def test_start_exam_invalid_topics(client, mock_services):
 
     assert response.status_code == 400
     assert response.json()["detail"] == "Select at least one topic"
+
+
+# ============================================================================
+# Topic-level predictions
+# ============================================================================
+
+def test_save_topic_predictions_success(client, mock_services):
+    mock_services.save_topic_predictions.return_value = {"exam_id": 123, "topic_predictions": []}
+
+    response = client.post("/api/exams/123/topic-predictions",
+                           json={"predictions": {"1": 2, "6": 0}})
+
+    assert response.status_code == 200
+    mock_services.save_topic_predictions.assert_called_once_with(123, {"1": 2, "6": 0})
+
+
+def test_save_topic_predictions_negative_rejected(client, mock_services):
+    response = client.post("/api/exams/123/topic-predictions",
+                           json={"predictions": {"1": -1}})
+
+    assert response.status_code == 422
+    mock_services.save_topic_predictions.assert_not_called()
+
+
+def test_save_topic_predictions_invalid(client, mock_services):
+    from app.services import InvalidTopicPredictionError
+    mock_services.save_topic_predictions.side_effect = InvalidTopicPredictionError(
+        "Prediction for unit 1 must be between 0 and 2")
+
+    response = client.post("/api/exams/123/topic-predictions",
+                           json={"predictions": {"1": 5}})
+
+    assert response.status_code == 400
+    assert "unit 1" in response.json()["detail"]
+
+
+def test_save_topic_predictions_not_found(client, mock_services):
+    mock_services.save_topic_predictions.side_effect = ValueError("Exam 999 not found")
+
+    response = client.post("/api/exams/999/topic-predictions",
+                           json={"predictions": {"1": 1}})
+
+    assert response.status_code == 404
+
+
+def test_save_topic_predictions_after_submission(client, mock_services):
+    from app.services import ExamAlreadyCompletedError
+    mock_services.save_topic_predictions.side_effect = ExamAlreadyCompletedError("already submitted")
+
+    response = client.post("/api/exams/123/topic-predictions",
+                           json={"predictions": {"1": 1}})
+
+    assert response.status_code == 409

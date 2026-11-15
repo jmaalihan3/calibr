@@ -326,3 +326,126 @@ def test_start_exam_invalid_units(mock_db, units, message):
 
     mock_db.get_random_questions.assert_not_called()
     mock_db.create_exam.assert_not_called()
+
+
+# ============================================================================
+# Topic-level predictions (made before answering)
+# ============================================================================
+
+@pytest.fixture
+def topic_exam_data():
+    """Exam with two questions from unit 1 and one from unit 6, not yet submitted."""
+    return {
+        "exam_id": 1,
+        "questions": {
+            1: {"question_text": "Q1", "options": ["a", "b"], "correct_answer": 0,
+                "unit": "1", "unit_name": "Analyzing Categorical Data"},
+            2: {"question_text": "Q2", "options": ["a", "b"], "correct_answer": 1,
+                "unit": "1", "unit_name": "Analyzing Categorical Data"},
+            3: {"question_text": "Q3", "options": ["a", "b"], "correct_answer": 0,
+                "unit": "6", "unit_name": "Study Design"},
+        },
+        "user_answers": {},
+        "user_confidence": {},
+        "score": None,
+        "completed_at": None,
+        "topic_predictions": {},
+    }
+
+
+@patch('app.services.db')
+def test_save_topic_predictions(mock_db, topic_exam_data):
+    """Valid predictions are stored with unit keys as strings."""
+    mock_db.get_exam_with_answers.return_value = topic_exam_data
+
+    result = services.save_topic_predictions(1, {"1": 2, "6": 0})
+
+    mock_db.save_topic_predictions.assert_called_once_with(1, {"1": 2, "6": 0})
+    assert result["topic_predictions"] == [
+        {"unit": "1", "unit_name": "Analyzing Categorical Data", "total": 2, "predicted": 2},
+        {"unit": "6", "unit_name": "Study Design", "total": 1, "predicted": 0},
+    ]
+
+
+@patch('app.services.db')
+def test_save_topic_predictions_unknown_unit(mock_db, topic_exam_data):
+    """A unit that is not in the exam is rejected."""
+    mock_db.get_exam_with_answers.return_value = topic_exam_data
+
+    with pytest.raises(services.InvalidTopicPredictionError):
+        services.save_topic_predictions(1, {"3": 1})
+    mock_db.save_topic_predictions.assert_not_called()
+
+
+@patch('app.services.db')
+def test_save_topic_predictions_above_unit_count(mock_db, topic_exam_data):
+    """Predicting more correct than the unit's question count is rejected."""
+    mock_db.get_exam_with_answers.return_value = topic_exam_data
+
+    with pytest.raises(services.InvalidTopicPredictionError):
+        services.save_topic_predictions(1, {"6": 2})
+    mock_db.save_topic_predictions.assert_not_called()
+
+
+@patch('app.services.db')
+def test_save_topic_predictions_after_submission(mock_db, topic_exam_data):
+    """Predictions can't be made once the exam is completed."""
+    topic_exam_data["completed_at"] = "2026-11-12T10:00:00"
+    mock_db.get_exam_with_answers.return_value = topic_exam_data
+
+    with pytest.raises(services.ExamAlreadyCompletedError):
+        services.save_topic_predictions(1, {"1": 1})
+    mock_db.save_topic_predictions.assert_not_called()
+
+
+@patch('app.services.db')
+def test_save_topic_predictions_exam_not_found(mock_db):
+    mock_db.get_exam_with_answers.return_value = None
+    with pytest.raises(ValueError):
+        services.save_topic_predictions(99, {"1": 1})
+
+
+@patch('app.services.db')
+def test_submit_exam_includes_topic_breakdown(mock_db, topic_exam_data):
+    """Results compare each topic's prediction with its actual count."""
+    topic_exam_data["user_answers"] = {1: 0, 2: 0, 3: 0}  # Q1 right, Q2 wrong, Q3 right
+    topic_exam_data["topic_predictions"] = {"1": 2, "6": 0}
+    mock_db.get_exam_with_answers.return_value = topic_exam_data
+
+    result = services.submit_exam(exam_id=1, answers={"1": 0, "2": 0, "3": 0})
+
+    assert result["topic_predictions"] == [
+        {"unit": "1", "unit_name": "Analyzing Categorical Data", "total": 2, "correct": 1,
+         "predicted": 2, "predicted_percentage": 100.0, "actual_percentage": 50.0,
+         "prediction_error": 1},
+        {"unit": "6", "unit_name": "Study Design", "total": 1, "correct": 1,
+         "predicted": 0, "predicted_percentage": 0.0, "actual_percentage": 100.0,
+         "prediction_error": -1},
+    ]
+
+
+@patch('app.services.db')
+def test_topic_breakdown_partial_predictions(mock_db, topic_exam_data):
+    """A unit without a prediction is listed with predicted None."""
+    topic_exam_data["user_answers"] = {1: 0, 2: 1, 3: 1}
+    topic_exam_data["topic_predictions"] = {"1": 1}
+    topic_exam_data["completed_at"] = "2026-11-12T10:00:00"
+    mock_db.get_exam_with_answers.return_value = topic_exam_data
+
+    result = services.get_exam_results(exam_id=1)
+
+    unit6 = result["topic_predictions"][1]
+    assert unit6["unit"] == "6"
+    assert unit6["predicted"] is None
+    assert unit6["prediction_error"] is None
+    assert result["topic_predictions"][0]["prediction_error"] == -1  # predicted 1, got 2
+
+
+@patch('app.services.db')
+def test_results_without_topic_predictions(mock_db, topic_exam_data):
+    """No predictions → empty topic_predictions list."""
+    mock_db.get_exam_with_answers.return_value = topic_exam_data
+
+    result = services.submit_exam(exam_id=1, answers={"1": 0})
+
+    assert result["topic_predictions"] == []

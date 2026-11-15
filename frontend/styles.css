@@ -1388,8 +1388,8 @@ body { color-scheme: light; background: var(--studio-paper); }
 .studio-nav button, .studio-nav a { display: flex; gap: 16px; align-items: center; width: 100%; padding: 14px 16px; border: 0; border-radius: 7px; background: transparent; color: #fffdf8; font: 1rem/1.4 system-ui, sans-serif; text-decoration: none; cursor: pointer; text-align: left; }
 .studio-nav span { font-size: 1.5rem; width: 24px; text-align: center; }
 .studio-nav button:hover, .studio-nav a:hover { background: #32634e; }
-.studio-layout:has(#home-section.active) .studio-nav button:first-child,
-.studio-layout:has(#exam-section.active) .studio-nav button:first-child,
+.studio-layout:has(#home-section.active) .studio-nav .studio-practice-link,
+.studio-layout:has(#exam-section.active) .studio-nav .studio-practice-link,
 .studio-layout:has(#results-section.active) .studio-results-link,
 .studio-layout:has(#history-section.active) #view-history-link { background: #54734f; }
 .studio-nav .studio-results-link { display: none; }
@@ -1472,10 +1472,10 @@ input[type="radio"], input[type="range"] { accent-color: var(--studio-forest); }
 .session-steps { list-style: none; display: grid; gap: 28px; }
 .session-steps li { display: flex; align-items: center; gap: 14px; }
 .session-steps span { width: 30px; height: 30px; display: grid; place-items: center; border: 1px solid #8b9c88; border-radius: 50%; }
-.session-steps li:first-child span { background: var(--studio-forest); color: white; }
+.session-steps li:nth-child(2) span { background: var(--studio-forest); color: white; }
 .session-sidebar p { margin-top: 40px; font-size: 0.8rem; color: #526055; line-height: 1.8; }
-.studio-layout:has(#confidence-modal[style*="block"]) .session-steps li:first-child span { background: transparent; color: var(--studio-ink); }
-.studio-layout:has(#confidence-modal[style*="block"]) .session-steps li:nth-child(2) span { background: var(--studio-forest); color: white; }
+.studio-layout:has(#confidence-modal[style*="block"]) .session-steps li:nth-child(2) span { background: transparent; color: var(--studio-ink); }
+.studio-layout:has(#confidence-modal[style*="block"]) .session-steps li:nth-child(3) span { background: var(--studio-forest); color: white; }
 @media (max-width: 1100px) {
     .studio-layout, .studio-layout:has(#exam-section.active) { grid-template-columns: 200px minmax(0, 1fr); }
     .studio-layout:has(#exam-section.active) .session-sidebar { display: none; }
@@ -1516,9 +1516,43 @@ input[type="radio"], input[type="range"] { accent-color: var(--studio-forest); }
 #prediction-slider:focus-visible { outline: 3px solid #895219; outline-offset: 6px; }
 #prediction-value-display { font: 2rem Georgia, serif; color: #174d3c; }
 #confirm-prediction-btn { width: auto; min-width: 180px; margin-top: 10px; }
-.studio-layout:has(#prediction-panel[style*="block"]) .session-steps li:first-child span { background: transparent; color: var(--studio-ink); }
-.studio-layout:has(#prediction-panel[style*="block"]) .session-steps li:nth-child(2) span { background: var(--studio-forest); color: white; }
+.studio-layout:has(#prediction-panel[style*="block"]) .session-steps li:nth-child(2) span { background: transparent; color: var(--studio-ink); }
+.studio-layout:has(#prediction-panel[style*="block"]) .session-steps li:nth-child(3) span { background: var(--studio-forest); color: white; }
 @media (max-width: 700px) {
     #prediction-panel .modal-content { padding: 20px; }
     #confirm-prediction-btn { width: 100%; }
+}
+
+/* Topic-level prediction panel (before the first question): same inline look as the prediction panel. */
+#topic-prediction-panel { position: static; height: auto; width: 100%; z-index: auto; margin: 0 0 24px; }
+#topic-prediction-panel .modal-content { position: static; transform: none; max-width: none; width: 100%; padding: 24px; background: #e7ead9; border: 0; border-radius: 10px; box-shadow: none; animation: none; }
+#topic-prediction-panel .eyebrow { margin-bottom: 6px; }
+#topic-prediction-subtext { margin: 0 0 18px; }
+#topic-prediction-list { display: grid; gap: 18px; margin-bottom: 20px; }
+.topic-prediction-row { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) 7.5rem; align-items: center; gap: 16px; padding-bottom: 14px; border-bottom: 1px solid #c9cfba; }
+.topic-prediction-row:last-child { border-bottom: 0; padding-bottom: 0; }
+.topic-prediction-label { display: grid; gap: 2px; }
+.topic-prediction-name { font-weight: 600; color: var(--studio-ink); }
+.topic-prediction-count { font-size: 0.85rem; color: #58665b; }
+.topic-prediction-slider { width: 100%; height: 8px; background: #a5b8a4; border-radius: 5px; accent-color: var(--studio-forest); }
+.topic-prediction-slider:focus-visible { outline: 3px solid #895219; outline-offset: 6px; }
+.topic-prediction-value { font: 1.15rem Georgia, serif; color: #174d3c; text-align: right; white-space: nowrap; }
+#confirm-topic-predictions-btn { width: auto; min-width: 180px; }
+.studio-layout:has(#topic-prediction-panel[style*="block"]) .session-steps li:nth-child(2) span { background: transparent; color: var(--studio-ink); }
+.studio-layout:has(#topic-prediction-panel[style*="block"]) .session-steps li:first-child span { background: var(--studio-forest); color: white; }
+
+/* Results: per-topic predicted vs actual */
+.topic-prediction-comparison > .text-muted { margin: -6px 0 16px; }
+.topic-result { padding: 14px 0; border-top: 1px solid #a5ae9f; }
+.topic-result:first-of-type { border-top: 0; }
+.topic-result h4 { margin: 0 0 8px; font-size: 1rem; color: var(--studio-ink); }
+.topic-result-header { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.topic-result-verdict.comparison-difference { margin: 0; padding: 0; border: 0; text-align: right; }
+.topic-result-verdict .comparison-difference-interpretation { margin: 0; font-size: 0.9rem; }
+@media (max-width: 700px) {
+    #topic-prediction-panel .modal-content { padding: 20px; }
+    .topic-prediction-row { grid-template-columns: 1fr auto; }
+    .topic-prediction-label { grid-column: 1 / -1; }
+    .topic-prediction-value { font-size: 1rem; }
+    #confirm-topic-predictions-btn { width: 100%; }
 }

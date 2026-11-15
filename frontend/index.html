@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Calibr | Study Studio</title>
-    <link rel="stylesheet" href="/styles.css?v=study-studio-4">
+    <link rel="stylesheet" href="/styles.css?v=study-studio-7">
     <script>
         MathJax = {
             tex: {
@@ -26,12 +26,12 @@
     <aside class="studio-sidebar" aria-label="About Study Studio">
         <div class="studio-brand">Calibr<span>STUDY STUDIO</span></div>
         <nav class="studio-nav" aria-label="Main navigation">
-            <button type="button" onclick="showSection('home-section')"><span aria-hidden="true">✎</span> Practice</button>
+            <a href="https://www.khanacademy.org/math/statistics-probability/" target="_blank" rel="noopener noreferrer"><span aria-hidden="true">✦</span> Study</a>
+            <button type="button" class="studio-practice-link" onclick="showSection('home-section')"><span aria-hidden="true">✎</span> Practice</button>
             <button type="button" class="studio-results-link" onclick="showSection('results-section')"><span aria-hidden="true">▥</span> Results</button>
             <div id="history-link-container" style="display: none;">
                 <a href="#" id="view-history-link"><span aria-hidden="true">◷</span> History</a>
             </div>
-            <a href="https://www.khanacademy.org/math/statistics-probability/" target="_blank" rel="noopener noreferrer"><span aria-hidden="true">✦</span> Study</a>
         </nav>
         <p class="studio-note">Make room for what<br>you’re learning.</p>
     </aside>
@@ -213,6 +213,21 @@
         <section id="exam-section" class="section">
             <div class="card">
                 <h2 class="practice-title">A little practice. A clearer picture.</h2>
+                <!-- Topic-level predictions, shown after the exam is built and before the first question. -->
+                <div id="topic-prediction-panel" class="modal" style="display: none;">
+                    <div class="modal-content" role="group" aria-labelledby="topic-prediction-heading">
+                        <div class="modal-body">
+                            <p class="eyebrow">Before you start</p>
+                            <h3 id="topic-prediction-heading">How many will you get right in each topic?</h3>
+                            <p id="topic-prediction-subtext" class="text-muted">Your exam covers these topics. Predict your score in each one.</p>
+                            <div id="topic-prediction-list">
+                                <!-- One row per topic, inserted by JavaScript -->
+                            </div>
+                            <button id="confirm-topic-predictions-btn" class="btn btn-primary">Start questions</button>
+                        </div>
+                    </div>
+                </div>
+
                 <div id="question-header">
                     <span id="question-counter">Question 1 of 5</span>
                     <progress id="question-progress" value="1" max="5" aria-label="Question progress"></progress>
@@ -311,14 +326,15 @@
     <aside class="session-sidebar" aria-label="Your session">
         <h2>Your session</h2>
         <ol class="session-steps">
-            <li><span>1</span> Answer</li>
-            <li><span>2</span> Estimate</li>
-            <li><span>3</span> Review</li>
+            <li><span>1</span> Predict</li>
+            <li><span>2</span> Answer</li>
+            <li><span>3</span> Estimate</li>
+            <li><span>4</span> Review</li>
         </ol>
-        <p>Answer thoughtfully.<br>Estimate honestly.<br>Learn from the difference.</p>
+        <p>Predict first.<br>Answer thoughtfully.<br>Estimate honestly.<br>Learn from the difference.</p>
     </aside>
     </div>
 
-    <script src="/app.js?v=study-studio-4"></script>
+    <script src="/app.js?v=study-studio-7"></script>
 </body>
 </html>

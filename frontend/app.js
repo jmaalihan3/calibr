@@ -21,6 +21,8 @@ const state = {
     pendingConfidence: false,   // Whether waiting for confidence input
     predictedScore: null,       // Exam-level prediction: number of questions predicted correct
     pendingPrediction: false,   // Whether the exam-level prediction panel is open
+    topicPredictions: {},       // Pre-exam predictions: unit -> number predicted correct
+    pendingTopicPrediction: false, // Whether the topic prediction panel is open
     // Authentication state
     user: null,                 // Current user object (null if not authenticated)
     csrfToken: null            // CSRF token for authenticated requests
@@ -94,6 +96,9 @@ function init() {
     document.getElementById('confirm-prediction-btn').addEventListener('click', () => {
         handlePrediction(parseInt(predictionSlider.value));
     });
+    
+    // Topic prediction panel (before the first question)
+    document.getElementById('confirm-topic-predictions-btn').addEventListener('click', confirmTopicPredictions);
     
     // Keyboard shortcut: Enter to confirm confidence / prediction
     document.addEventListener('keydown', handleKeyboardShortcut);
@@ -240,16 +245,171 @@ async function startExam() {
         state.userConfidence = {};
         state.pendingConfidence = false;
         state.predictedScore = null;
+        state.topicPredictions = {};
         hidePredictionPanel();
         
-        // Show first question
+        // Ask for per-topic predictions before the first question
         showSection('exam-section');
-        renderQuestion();
+        showTopicPredictionPanel();
         
     } catch (error) {
         console.error('Error starting exam:', error);
         alert(`Failed to start exam: ${error.message}\n\nCheck browser console (F12) for details.`);
         updateStartButton();
+    }
+}
+
+
+/**
+ * Group the exam's questions by topic (unit), keeping units in numeric order.
+ * 
+ * @returns {Array<{unit: string, unit_name: string, count: number}>}
+ */
+function getExamTopics() {
+    const topics = new Map();
+    state.questions.forEach(q => {
+        const unit = q.unit != null ? String(q.unit) : '';
+        if (!topics.has(unit)) {
+            topics.set(unit, { unit, unit_name: q.unit_name || 'Uncategorized', count: 0 });
+        }
+        topics.get(unit).count += 1;
+    });
+    return [...topics.values()].sort((a, b) => {
+        const an = /^\d+$/.test(a.unit), bn = /^\d+$/.test(b.unit);
+        if (an && bn) return parseInt(a.unit) - parseInt(b.unit);
+        if (an !== bn) return an ? -1 : 1;
+        return a.unit.localeCompare(b.unit);
+    });
+}
+
+
+/**
+ * Show the topic prediction panel: one slider per topic in the exam
+ * ("How many of these N will you get right?"). The question view stays
+ * hidden until the predictions are saved.
+ */
+function showTopicPredictionPanel() {
+    const list = document.getElementById('topic-prediction-list');
+    list.innerHTML = '';
+    
+    getExamTopics().forEach(topic => {
+        const initial = state.topicPredictions[topic.unit] ?? Math.ceil(topic.count / 2);
+        const sliderId = `topic-prediction-${topic.unit || 'none'}`;
+        
+        const row = document.createElement('div');
+        row.className = 'topic-prediction-row';
+        
+        const label = document.createElement('label');
+        label.className = 'topic-prediction-label';
+        label.htmlFor = sliderId;
+        const name = document.createElement('span');
+        name.className = 'topic-prediction-name';
+        name.textContent = topic.unit ? `Unit ${topic.unit}: ${topic.unit_name}` : topic.unit_name;
+        const count = document.createElement('span');
+        count.className = 'topic-prediction-count';
+        count.textContent = `${topic.count} question${topic.count === 1 ? '' : 's'}`;
+        label.append(name, count);
+        
+        const slider = document.createElement('input');
+        slider.type = 'range';
+        slider.id = sliderId;
+        slider.className = 'topic-prediction-slider';
+        slider.min = 0;
+        slider.max = topic.count;
+        slider.step = 1;
+        slider.value = initial;
+        slider.dataset.unit = topic.unit;
+        
+        const value = document.createElement('span');
+        value.className = 'topic-prediction-value';
+        value.setAttribute('aria-live', 'polite');
+        const updateValue = () => {
+            const v = parseInt(slider.value);
+            value.textContent = `${v} of ${topic.count} (${Math.round(v / topic.count * 100)}%)`;
+        };
+        slider.addEventListener('input', updateValue);
+        updateValue();
+        
+        row.append(label, slider, value);
+        list.appendChild(row);
+    });
+    
+    const confirmBtn = document.getElementById('confirm-topic-predictions-btn');
+    confirmBtn.disabled = false;
+    confirmBtn.textContent = 'Start questions';
+    
+    document.getElementById('question-header').style.display = 'none';
+    document.getElementById('question-content').style.display = 'none';
+    document.getElementById('exam-actions').style.display = 'none';
+    document.getElementById('error-message').style.display = 'none';
+    document.getElementById('topic-prediction-panel').style.display = 'block';
+    state.pendingTopicPrediction = true;
+    
+    const firstSlider = list.querySelector('input');
+    if (firstSlider) firstSlider.focus();
+}
+
+
+/**
+ * Hide the topic prediction panel and restore the question view.
+ */
+function hideTopicPredictionPanel() {
+    document.getElementById('topic-prediction-panel').style.display = 'none';
+    document.getElementById('question-header').style.display = '';
+    document.getElementById('question-content').style.display = '';
+    document.getElementById('exam-actions').style.display = '';
+    state.pendingTopicPrediction = false;
+}
+
+
+/**
+ * Save the topic predictions to the API, then show the first question.
+ * On failure the panel stays open so the student can retry.
+ */
+async function confirmTopicPredictions() {
+    if (!state.pendingTopicPrediction) {
+        return;
+    }
+    state.pendingTopicPrediction = false;  // Prevent double submission
+    
+    const confirmBtn = document.getElementById('confirm-topic-predictions-btn');
+    confirmBtn.disabled = true;
+    confirmBtn.textContent = 'Saving...';
+    
+    const predictions = {};
+    document.querySelectorAll('#topic-prediction-list .topic-prediction-slider').forEach(slider => {
+        predictions[slider.dataset.unit] = parseInt(slider.value);
+    });
+    
+    try {
+        const response = await fetch(`${API_BASE}/exams/${state.examId}/topic-predictions`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'include',
+            body: JSON.stringify({ predictions })
+        });
+        if (!response.ok) {
+            let detail = response.statusText;
+            try {
+                const errorData = await response.json();
+                detail = Array.isArray(errorData.detail)
+                    ? errorData.detail.map(d => d.msg).join('; ')
+                    : (errorData.detail || detail);
+            } catch (e) {
+                // Response is not JSON; keep status text
+            }
+            throw new Error(detail);
+        }
+        
+        state.topicPredictions = predictions;
+        hideTopicPredictionPanel();
+        renderQuestion();
+    } catch (error) {
+        console.error('Error saving topic predictions:', error);
+        showError(`Couldn't save your predictions (${error.message}). Please try again.`);
+        confirmBtn.disabled = false;
+        confirmBtn.textContent = 'Start questions';
+        state.pendingTopicPrediction = true;
     }
 }
 
@@ -679,6 +839,8 @@ function renderResults(data) {
         `;
     }
     
+    const topicPredictionSectionHTML = buildTopicPredictionSection(data.topic_predictions);
+    
     // Build calibration section HTML
     let calibrationSectionHTML = '';
     
@@ -795,6 +957,7 @@ function renderResults(data) {
             <div class="percentage">${data.percentage}%</div>
         </div>
         ${predictionSectionHTML}
+        ${topicPredictionSectionHTML}
         ${comparisonSectionHTML}
         ${calibrationSectionHTML}
     `;
@@ -1111,6 +1274,93 @@ function renderResults(data) {
 
 
 /**
+ * Escape text for safe insertion into HTML strings.
+ * 
+ * @param {string} text
+ * @returns {string}
+ */
+function escapeHtml(text) {
+    const div = document.createElement('div');
+    div.textContent = text == null ? '' : String(text);
+    return div.innerHTML;
+}
+
+
+/**
+ * Build the "Your topic predictions" results card: predicted vs actual per topic.
+ * 
+ * @param {Array} topics - data.topic_predictions from the API
+ * @returns {string} HTML ('' if no topic predictions were made)
+ */
+function buildTopicPredictionSection(topics) {
+    if (!Array.isArray(topics) || topics.length === 0) {
+        return '';
+    }
+    
+    const rows = topics.map(topic => {
+        const title = topic.unit ? `Unit ${topic.unit}: ${topic.unit_name || ''}` : (topic.unit_name || 'Uncategorized');
+        const actualPct = topic.total > 0 ? topic.correct / topic.total * 100 : 0;
+        
+        if (topic.predicted === null || topic.predicted === undefined) {
+            return `
+                <div class="topic-result">
+                    <h4>${escapeHtml(title)}</h4>
+                    <p class="text-muted">No prediction · Actual ${topic.correct} / ${topic.total}</p>
+                </div>`;
+        }
+        
+        const predictedPct = topic.total > 0 ? topic.predicted / topic.total * 100 : 0;
+        const error = topic.prediction_error ?? (topic.predicted - topic.correct);
+        let cls = 'well-calibrated';
+        let label = '🎯 Spot on';
+        if (error > 0) {
+            cls = 'overconfident';
+            label = `📈 Overestimated by ${error}`;
+        } else if (error < 0) {
+            cls = 'underconfident';
+            label = `📉 Underestimated by ${-error}`;
+        }
+        
+        return `
+            <div class="topic-result">
+                <div class="topic-result-header">
+                    <h4>${escapeHtml(title)}</h4>
+                    <span class="topic-result-verdict comparison-difference ${cls}">
+                        <span class="comparison-difference-interpretation">${label}</span>
+                    </span>
+                </div>
+                <div class="comparison-bar-container">
+                    <div class="comparison-label">
+                        <span class="comparison-label-text">Predicted</span>
+                        <span class="comparison-label-value" style="color: #174d3c;">${topic.predicted} / ${topic.total}</span>
+                    </div>
+                    <div class="comparison-bar-background">
+                        <div class="comparison-bar-fill comparison-bar-confidence" style="width: ${predictedPct}%;"></div>
+                    </div>
+                </div>
+                <div class="comparison-bar-container">
+                    <div class="comparison-label">
+                        <span class="comparison-label-text">Actual</span>
+                        <span class="comparison-label-value" style="color: #236443;">${topic.correct} / ${topic.total}</span>
+                    </div>
+                    <div class="comparison-bar-background">
+                        <div class="comparison-bar-fill comparison-bar-accuracy" style="width: ${actualPct}%;"></div>
+                    </div>
+                </div>
+            </div>`;
+    }).join('');
+    
+    return `
+        <div class="calibration-comparison topic-prediction-comparison">
+            <h3>Your Topic Predictions vs. Actual</h3>
+            <p class="text-muted">What you predicted before starting, compared with how you did in each topic.</p>
+            ${rows}
+        </div>
+    `;
+}
+
+
+/**
  * Reset application to home screen for a new exam.
  */
 function resetToHome() {
@@ -1122,7 +1372,9 @@ function resetToHome() {
     state.userConfidence = {};
     state.pendingConfidence = false;
     state.predictedScore = null;
+    state.topicPredictions = {};
     hidePredictionPanel();
+    hideTopicPredictionPanel();
     
     // Reset start button (stays disabled if no topic is selected)
     updateStartButton();
@@ -1189,11 +1441,20 @@ function handleConfidence(confidence) {
 
 /**
  * Handle keyboard shortcuts.
- * Enter = Confirm confidence or exam-level prediction (only when a panel is open)
+ * Enter = Confirm topic predictions, confidence, or exam-level prediction (only when a panel is open)
  * 
  * @param {KeyboardEvent} event - Keyboard event
  */
 function handleKeyboardShortcut(event) {
+    // Enter confirms the topic predictions when that panel is open
+    if (state.pendingTopicPrediction) {
+        if (event.key === 'Enter') {
+            event.preventDefault();
+            confirmTopicPredictions();
+        }
+        return;
+    }
+    
     // Enter confirms the exam-level prediction when that panel is open
     if (state.pendingPrediction) {
         if (event.key === 'Enter') {
@@ -1587,7 +1848,7 @@ async function loadExamHistory() {
  * Render a single history item.
  */
 function renderHistoryItem(exam) {
-    const date = new Date(exam.created_at);
+    const date = new Date(exam.completed_at);
     const dateStr = date.toLocaleDateString() + ' ' + date.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'});
     
     // Determine score color
@@ -1595,11 +1856,8 @@ function renderHistoryItem(exam) {
     if (exam.percentage >= 80) scoreClass = 'good';
     else if (exam.percentage >= 60) scoreClass = 'medium';
     
-    // Status
-    const status = exam.completed_at ? 'Completed' : 'In Progress';
-    const scoreDisplay = exam.score !== null 
-        ? `${exam.score}/${exam.total_questions} (${exam.percentage.toFixed(0)}%)`
-        : 'Not completed';
+    // History only contains submitted exams, so score is always present
+    const scoreDisplay = `${exam.score}/${exam.total_questions} (${exam.percentage.toFixed(0)}%)`;
     
     return `
         <div class="history-item" onclick="viewExamResults(${exam.id})">
@@ -1609,8 +1867,6 @@ function renderHistoryItem(exam) {
             </div>
             <div class="history-item-details">
                 <span>${exam.total_questions} questions</span>
-                <span>•</span>
-                <span>${status}</span>
                 ${exam.predicted_score !== null && exam.predicted_score !== undefined
                     ? `<span>•</span><span>Predicted ${exam.predicted_score}/${exam.total_questions}</span>`
                     : ''}

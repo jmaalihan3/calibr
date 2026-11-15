@@ -669,3 +669,83 @@ def test_prediction_above_total_rejected(client):
         "predicted_score": 3
     })
     assert response.status_code == 400
+
+
+def test_topic_predictions_end_to_end(client):
+    """Predict per topic before answering; breakdown appears in submit and results."""
+    topics = client.get("/api/exams/topics").json()["topics"]
+    units = [t["unit"] for t in topics[:2]]
+
+    exam_data = client.post("/api/exams/start", json={"num_questions": 6, "units": units}).json()
+    exam_id = exam_data["exam_id"]
+    questions = exam_data["questions"]
+
+    counts = {}
+    for q in questions:
+        counts[q["unit"]] = counts.get(q["unit"], 0) + 1
+    predictions = {unit: count for unit, count in counts.items()}  # predict all correct
+
+    saved = client.post(f"/api/exams/{exam_id}/topic-predictions",
+                        json={"predictions": predictions})
+    assert saved.status_code == 200
+    assert {t["unit"]: t["predicted"] for t in saved.json()["topic_predictions"]} == predictions
+
+    # Above a unit's question count is rejected
+    some_unit = next(iter(counts))
+    too_many = client.post(f"/api/exams/{exam_id}/topic-predictions",
+                           json={"predictions": {some_unit: counts[some_unit] + 1}})
+    assert too_many.status_code == 400
+
+    submit = client.post(f"/api/exams/{exam_id}/submit", json={
+        "answers": {str(q["id"]): 0 for q in questions},
+    })
+    assert submit.status_code == 200
+    breakdown = submit.json()["topic_predictions"]
+    assert {t["unit"] for t in breakdown} == set(counts)
+    for topic in breakdown:
+        assert topic["total"] == counts[topic["unit"]]
+        assert topic["predicted"] == counts[topic["unit"]]
+        assert topic["prediction_error"] == topic["predicted"] - topic["correct"]
+    assert sum(t["correct"] for t in breakdown) == submit.json()["score"]
+
+    results = client.get(f"/api/exams/{exam_id}/results").json()
+    assert results["topic_predictions"] == breakdown
+
+    # Too late once submitted
+    late = client.post(f"/api/exams/{exam_id}/topic-predictions",
+                       json={"predictions": predictions})
+    assert late.status_code == 409
+
+
+def test_incomplete_exams_not_in_history(client):
+    """In-progress (unsubmitted) exams must not appear in exam history."""
+    client.post("/api/auth/register", json={
+        "email": "test@example.com",
+        "password": "TestPass123!"
+    })
+    client.post("/api/auth/login", json={
+        "email": "test@example.com",
+        "password": "TestPass123!"
+    })
+
+    # Started but never submitted
+    client.post("/api/exams/start", json={"num_questions": 2})
+
+    # Started and submitted
+    exam_data = client.post("/api/exams/start", json={"num_questions": 2}).json()
+    exam_id = exam_data["exam_id"]
+    questions = exam_data["questions"]
+    client.post(f"/api/exams/{exam_id}/submit", json={
+        "answers": {str(q["id"]): 0 for q in questions},
+        "confidence": {str(q["id"]): 50 for q in questions},
+    })
+
+    # Another one left in progress after the completed one
+    client.post("/api/exams/start", json={"num_questions": 2})
+
+    data = client.get("/api/exams/history").json()
+    assert data["total"] == 1
+    assert len(data["exams"]) == 1
+    assert data["exams"][0]["id"] == exam_id
+    assert data["exams"][0]["completed_at"] is not None
+    assert data["exams"][0]["score"] is not None
