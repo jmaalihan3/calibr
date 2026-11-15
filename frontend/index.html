@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Calibr | Study Studio</title>
-    <link rel="stylesheet" href="/styles.css?v=study-studio-7">
+    <link rel="stylesheet" href="/styles.css?v=study-studio-8">
     <script>
         MathJax = {
             tex: {
@@ -179,8 +179,13 @@
                         <canvas id="performance-chart"></canvas>
                     </div>
                     
-                    <div id="calibration-chart-container" class="chart-container" style="display: none;">
-                        <canvas id="calibration-chart"></canvas>
+                    <div id="calibration-chart-container" class="chart-container chart-container--stacked" style="display: none;">
+                        <div class="chart-panel">
+                            <canvas id="calibration-brier-chart"></canvas>
+                        </div>
+                        <div class="chart-panel">
+                            <canvas id="calibration-bias-chart"></canvas>
+                        </div>
                     </div>
                     
                     <!-- Chart Explanations -->
@@ -195,8 +200,8 @@
                         <div id="calibration-explanation" class="explanation-text" style="display: none;">
                             <strong>Calibration Metrics:</strong>
                             <ul>
-                                <li><strong>Brier Score:</strong> Mean squared difference between confidence and correctness (lower is better; 0 = perfect calibration)</li>
-                                <li><strong>Calibration Bias:</strong> Average (confidence - accuracy). Positive = overconfident, negative = underconfident, zero = well-calibrated</li>
+                                <li><strong>Brier Score (top):</strong> Mean squared difference between confidence and correctness (lower is better; 0 = perfect). Always answering 50% scores 0.25.</li>
+                                <li><strong>Calibration Bias (bottom):</strong> Average (confidence - correctness). Above the zero line = overconfident, below = underconfident, on the line = well-calibrated</li>
                             </ul>
                         </div>
                     </div>
@@ -335,6 +340,6 @@
     </aside>
     </div>
 
-    <script src="/app.js?v=study-studio-7"></script>
+    <script src="/app.js?v=study-studio-8"></script>
 </body>
 </html>

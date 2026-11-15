@@ -1318,6 +1318,20 @@ header h1 {
     max-height: 100%;
 }
 
+/* Two charts stacked over a shared exam axis (calibration view). */
+.chart-container--stacked {
+    height: auto;
+}
+
+.chart-container--stacked .chart-panel {
+    position: relative;
+    height: 200px;
+}
+
+.chart-container--stacked .chart-panel + .chart-panel {
+    margin-top: 12px;
+}
+
 /* Chart Explanations */
 .chart-explanation {
     background-color: #fffdf8;
@@ -1367,7 +1381,15 @@ header h1 {
         height: 300px;
         padding: 15px;
     }
-    
+
+    .chart-container--stacked {
+        height: auto;
+    }
+
+    .chart-container--stacked .chart-panel {
+        height: 170px;
+    }
+
     .chart-toggle {
         flex-direction: column;
     }

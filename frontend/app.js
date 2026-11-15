@@ -1908,7 +1908,6 @@ async function viewExamResults(examId) {
  * Load and display performance history charts.
  */
 let performanceChart = null;
-let calibrationChart = null;
 
 async function loadPerformanceCharts() {
     const chartSection = document.getElementById('performance-history');
@@ -2103,154 +2102,157 @@ function renderPerformanceChart(trends) {
 
 
 /**
- * Render calibration chart (Brier score and bias).
+ * Render calibration charts: Brier score (top) and calibration bias (bottom),
+ * stacked over a shared exam axis so each metric keeps its own natural scale.
  */
-function renderCalibrationChart(trends) {
-    const canvas = document.getElementById('calibration-chart');
-    const ctx = canvas.getContext('2d');
-    
-    // Destroy existing chart if it exists
-    if (calibrationChart) {
-        calibrationChart.destroy();
-    }
-    
-    // Prepare data
-    const labels = trends.map(t => `Exam ${t.exam_number}`);
-    const brierScores = trends.map(t => t.brier_score);
-    const biasScores = trends.map(t => t.bias_score);
-    
-    // Create chart with dual y-axes
-    calibrationChart = new Chart(ctx, {
-        type: 'line',
-        data: {
-            labels: labels,
-            datasets: [
-                {
-                    label: 'Brier Score',
-                    data: brierScores,
-                    borderColor: '#895219',
-                    backgroundColor: 'rgba(255, 152, 0, 0.1)',
-                    borderWidth: 2,
-                    tension: 0.3,
-                    fill: true,
-                    yAxisID: 'y-brier'
-                },
-                {
-                    label: 'Calibration Bias',
-                    data: biasScores,
-                    borderColor: '#754b86',
-                    backgroundColor: 'rgba(156, 39, 176, 0.1)',
-                    borderWidth: 2,
-                    tension: 0.3,
-                    fill: true,
-                    yAxisID: 'y-bias'
-                }
-            ]
+const CALIBRATION_Y_AXIS_WIDTH = 56; // fixed so both charts' x positions line up
+
+function calibrationChartOptions({ title, subtitle, showXLabels, yScale }) {
+    return {
+        responsive: true,
+        maintainAspectRatio: false,
+        interaction: {
+            mode: 'index',
+            intersect: false
         },
-        options: {
-            responsive: true,
-            maintainAspectRatio: false,
-            interaction: {
-                mode: 'index',
-                intersect: false
+        plugins: {
+            legend: { display: false },
+            title: {
+                display: true,
+                text: title,
+                align: 'start',
+                color: '#24312d',
+                font: { size: 14, weight: 'bold' },
+                padding: { bottom: subtitle ? 2 : 10 }
             },
-            plugins: {
-                legend: {
-                    display: true,
-                    position: 'top',
-                    labels: {
-                        color: '#24312d',
-                        padding: 15,
-                        font: {
-                            size: 12
-                        }
-                    }
-                },
-                title: {
-                    display: true,
-                    text: 'Calibration Over Time',
-                    color: '#24312d',
-                    font: {
-                        size: 16,
-                        weight: 'bold'
-                    },
-                    padding: {
-                        bottom: 20
-                    }
-                },
-                tooltip: {
-                    backgroundColor: 'rgba(0, 0, 0, 0.8)',
-                    titleColor: '#fff',
-                    bodyColor: '#fff',
-                    borderColor: '#b7bdb0',
-                    borderWidth: 1,
-                    padding: 12,
-                    displayColors: true,
-                    callbacks: {
-                        label: function(context) {
-                            let label = context.dataset.label || '';
-                            if (label) {
-                                label += ': ';
-                            }
-                            if (context.parsed.y !== null) {
-                                label += context.parsed.y.toFixed(3);
-                            }
-                            return label;
-                        }
-                    }
-                }
+            subtitle: {
+                display: Boolean(subtitle),
+                text: subtitle || '',
+                align: 'start',
+                color: '#526055',
+                font: { size: 12 },
+                padding: { bottom: 10 }
             },
-            scales: {
-                x: {
-                    grid: {
-                        color: '#b7bdb0'
-                    },
-                    ticks: {
-                        color: '#526055'
-                    }
-                },
-                'y-brier': {
-                    type: 'linear',
-                    position: 'left',
-                    min: 0,
-                    max: 0.5,
-                    grid: {
-                        color: '#b7bdb0'
-                    },
-                    ticks: {
-                        color: '#895219',
-                        callback: function(value) {
-                            return value.toFixed(2);
-                        }
-                    },
-                    title: {
-                        display: true,
-                        text: 'Brier Score',
-                        color: '#895219'
-                    }
-                },
-                'y-bias': {
-                    type: 'linear',
-                    position: 'right',
-                    min: -0.5,
-                    max: 0.5,
-                    grid: {
-                        drawOnChartArea: false
-                    },
-                    ticks: {
-                        color: '#754b86',
-                        callback: function(value) {
-                            return value.toFixed(2);
-                        }
-                    },
-                    title: {
-                        display: true,
-                        text: 'Calibration Bias',
-                        color: '#754b86'
+            tooltip: {
+                backgroundColor: 'rgba(0, 0, 0, 0.8)',
+                titleColor: '#fff',
+                bodyColor: '#fff',
+                borderColor: '#b7bdb0',
+                borderWidth: 1,
+                padding: 12,
+                displayColors: false,
+                callbacks: {
+                    label: function(context) {
+                        if (context.parsed.y === null) return '';
+                        return `${context.dataset.label}: ${context.parsed.y.toFixed(3)}`;
                     }
                 }
             }
+        },
+        scales: {
+            x: {
+                grid: { color: '#b7bdb0' },
+                // Labels are always laid out (so both charts reserve the same
+                // edge padding and line up), but hidden on the upper chart.
+                ticks: {
+                    color: showXLabels ? '#526055' : 'transparent'
+                },
+                afterFit: showXLabels ? undefined : (scale) => { scale.height = 6; }
+            },
+            y: {
+                type: 'linear',
+                position: 'left',
+                afterFit: (scale) => { scale.width = CALIBRATION_Y_AXIS_WIDTH; },
+                ticks: {
+                    callback: (value) => value.toFixed(2)
+                },
+                ...yScale
+            }
         }
+    };
+}
+
+let brierChart = null;
+let biasChart = null;
+
+function renderCalibrationChart(trends) {
+    if (brierChart) brierChart.destroy();
+    if (biasChart) biasChart.destroy();
+
+    const labels = trends.map(t => `Exam ${t.exam_number}`);
+    const brierScores = trends.map(t => t.brier_score);
+    const biasScores = trends.map(t => t.bias_score);
+
+    // Brier: 0 (perfect) to 1 (worst). Start at 0.5 but grow if a score exceeds it.
+    brierChart = new Chart(document.getElementById('calibration-brier-chart'), {
+        type: 'line',
+        data: {
+            labels: labels,
+            datasets: [{
+                label: 'Brier Score',
+                data: brierScores,
+                borderColor: '#895219',
+                backgroundColor: 'rgba(137, 82, 25, 0.12)',
+                borderWidth: 2,
+                tension: 0.3,
+                fill: 'origin'
+            }]
+        },
+        options: calibrationChartOptions({
+            title: 'Brier Score',
+            subtitle: 'Lower is better · 0 = perfect',
+            showXLabels: false,
+            yScale: {
+                min: 0,
+                suggestedMax: 0.5,
+                max: 1,
+                grid: { color: '#b7bdb0' },
+                ticks: { color: '#895219', callback: (value) => value.toFixed(2) }
+            }
+        })
+    });
+
+    // Bias: -1 (underconfident) to +1 (overconfident), 0 = well calibrated.
+    // Symmetric range keeps the zero line in the middle of the panel.
+    const maxAbsBias = Math.max(0.5, ...biasScores.filter(b => b !== null).map(Math.abs));
+    const biasLimit = Math.min(1, Math.ceil(maxAbsBias * 10) / 10);
+
+    biasChart = new Chart(document.getElementById('calibration-bias-chart'), {
+        type: 'line',
+        data: {
+            labels: labels,
+            datasets: [{
+                label: 'Calibration Bias',
+                data: biasScores,
+                borderColor: '#754b86',
+                borderWidth: 2,
+                tension: 0.3,
+                fill: {
+                    target: 'origin',
+                    above: 'rgba(137, 82, 25, 0.15)',  // overconfident
+                    below: 'rgba(23, 77, 60, 0.15)'    // underconfident
+                }
+            }]
+        },
+        options: calibrationChartOptions({
+            title: 'Calibration Bias',
+            subtitle: 'Above 0 = overconfident · below 0 = underconfident',
+            showXLabels: true,
+            yScale: {
+                min: -biasLimit,
+                max: biasLimit,
+                grid: {
+                    // Emphasize the "well calibrated" zero line
+                    color: (ctx) => ctx.tick.value === 0 ? '#24312d' : '#b7bdb0',
+                    lineWidth: (ctx) => ctx.tick.value === 0 ? 1.5 : 1
+                },
+                ticks: {
+                    color: '#754b86',
+                    stepSize: biasLimit / 2,
+                    callback: (value) => (value > 0 ? '+' : '') + value.toFixed(2)
+                }
+            }
+        })
     });
 }
 
