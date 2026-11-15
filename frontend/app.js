@@ -839,7 +839,11 @@ function renderResults(data) {
         `;
     }
     
-    const topicPredictionSectionHTML = buildTopicPredictionSection(data.topic_predictions);
+    // Per-topic predictions are shown inside each topic's dropdown below
+    const topicPredictionsByUnit = {};
+    (data.topic_predictions || []).forEach(topic => {
+        topicPredictionsByUnit[String(topic.unit || 0)] = topic;
+    });
     
     // Build calibration section HTML
     let calibrationSectionHTML = '';
@@ -957,7 +961,6 @@ function renderResults(data) {
             <div class="percentage">${data.percentage}%</div>
         </div>
         ${predictionSectionHTML}
-        ${topicPredictionSectionHTML}
         ${comparisonSectionHTML}
         ${calibrationSectionHTML}
     `;
@@ -1068,12 +1071,20 @@ function renderResults(data) {
             `;
         }
         
+        const unitPct = unitTotal > 0 ? Math.round(unitCorrect / unitTotal * 100) : 0;
+        const unitTitle = unit !== '0' ? `Unit ${unit}: ${unitData.unitName}` : unitData.unitName;
+        const topicPredictionHTML = buildTopicPredictionBlock(topicPredictionsByUnit[unit]);
+        
+        // Collapsed by default: the summary row shows only topic accuracy
         htmlContent += `
-            <div class="unit-section">
-                <div class="unit-header">
-                    <h3>Unit ${unit}: ${unitData.unitName}</h3>
-                    <span class="unit-score">${unitCorrect} / ${unitTotal} correct</span>
-                </div>
+            <details class="unit-section">
+                <summary class="unit-header">
+                    <h3>${escapeHtml(unitTitle)}</h3>
+                    <span class="unit-score">${unitCorrect} / ${unitTotal} correct · ${unitPct}%</span>
+                    <span class="unit-chevron" aria-hidden="true">▾</span>
+                </summary>
+                <div class="unit-details">
+                ${topicPredictionHTML}
                 ${unitComparisonHTML}
                 
                 <div class="questions-container">
@@ -1259,7 +1270,8 @@ function renderResults(data) {
         
         htmlContent += `
                 </div>
-            </div>
+                </div>
+            </details>
         `;
     });
     
@@ -1287,76 +1299,65 @@ function escapeHtml(text) {
 
 
 /**
- * Build the "Your topic predictions" results card: predicted vs actual per topic.
+ * Build the prediction panel shown inside one topic's dropdown on the results page:
+ * predicted vs actual for that topic.
  * 
- * @param {Array} topics - data.topic_predictions from the API
- * @returns {string} HTML ('' if no topic predictions were made)
+ * @param {Object|undefined} topic - one entry of data.topic_predictions from the API
+ * @returns {string} HTML ('' if no topic predictions were made for this exam)
  */
-function buildTopicPredictionSection(topics) {
-    if (!Array.isArray(topics) || topics.length === 0) {
+function buildTopicPredictionBlock(topic) {
+    if (!topic) {
         return '';
     }
     
-    const rows = topics.map(topic => {
-        const title = topic.unit ? `Unit ${topic.unit}: ${topic.unit_name || ''}` : (topic.unit_name || 'Uncategorized');
-        const actualPct = topic.total > 0 ? topic.correct / topic.total * 100 : 0;
-        
-        if (topic.predicted === null || topic.predicted === undefined) {
-            return `
-                <div class="topic-result">
-                    <h4>${escapeHtml(title)}</h4>
-                    <p class="text-muted">No prediction · Actual ${topic.correct} / ${topic.total}</p>
-                </div>`;
-        }
-        
-        const predictedPct = topic.total > 0 ? topic.predicted / topic.total * 100 : 0;
-        const error = topic.prediction_error ?? (topic.predicted - topic.correct);
-        let cls = 'well-calibrated';
-        let label = '🎯 Spot on';
-        if (error > 0) {
-            cls = 'overconfident';
-            label = `📈 Overestimated by ${error}`;
-        } else if (error < 0) {
-            cls = 'underconfident';
-            label = `📉 Underestimated by ${-error}`;
-        }
-        
+    if (topic.predicted === null || topic.predicted === undefined) {
         return `
-            <div class="topic-result">
-                <div class="topic-result-header">
-                    <h4>${escapeHtml(title)}</h4>
-                    <span class="topic-result-verdict comparison-difference ${cls}">
-                        <span class="comparison-difference-interpretation">${label}</span>
-                    </span>
-                </div>
-                <div class="comparison-bar-container">
-                    <div class="comparison-label">
-                        <span class="comparison-label-text">Predicted</span>
-                        <span class="comparison-label-value" style="color: #174d3c;">${topic.predicted} / ${topic.total}</span>
-                    </div>
-                    <div class="comparison-bar-background">
-                        <div class="comparison-bar-fill comparison-bar-confidence" style="width: ${predictedPct}%;"></div>
-                    </div>
-                </div>
-                <div class="comparison-bar-container">
-                    <div class="comparison-label">
-                        <span class="comparison-label-text">Actual</span>
-                        <span class="comparison-label-value" style="color: #236443;">${topic.correct} / ${topic.total}</span>
-                    </div>
-                    <div class="comparison-bar-background">
-                        <div class="comparison-bar-fill comparison-bar-accuracy" style="width: ${actualPct}%;"></div>
-                    </div>
-                </div>
+            <div class="calibration-comparison topic-result">
+                <h4>Your Prediction</h4>
+                <p class="text-muted">No prediction made for this topic.</p>
             </div>`;
-    }).join('');
+    }
+    
+    const actualPct = topic.total > 0 ? topic.correct / topic.total * 100 : 0;
+    const predictedPct = topic.total > 0 ? topic.predicted / topic.total * 100 : 0;
+    const error = topic.prediction_error ?? (topic.predicted - topic.correct);
+    let cls = 'well-calibrated';
+    let label = '🎯 Spot on';
+    if (error > 0) {
+        cls = 'overconfident';
+        label = `📈 Overestimated by ${error}`;
+    } else if (error < 0) {
+        cls = 'underconfident';
+        label = `📉 Underestimated by ${-error}`;
+    }
     
     return `
-        <div class="calibration-comparison topic-prediction-comparison">
-            <h3>Your Topic Predictions vs. Actual</h3>
-            <p class="text-muted">What you predicted before starting, compared with how you did in each topic.</p>
-            ${rows}
-        </div>
-    `;
+        <div class="calibration-comparison topic-result">
+            <div class="topic-result-header">
+                <h4>Your Prediction vs. Actual</h4>
+                <span class="topic-result-verdict comparison-difference ${cls}">
+                    <span class="comparison-difference-interpretation">${label}</span>
+                </span>
+            </div>
+            <div class="comparison-bar-container">
+                <div class="comparison-label">
+                    <span class="comparison-label-text">Predicted</span>
+                    <span class="comparison-label-value" style="color: #174d3c;">${topic.predicted} / ${topic.total}</span>
+                </div>
+                <div class="comparison-bar-background">
+                    <div class="comparison-bar-fill comparison-bar-confidence" style="width: ${predictedPct}%;"></div>
+                </div>
+            </div>
+            <div class="comparison-bar-container">
+                <div class="comparison-label">
+                    <span class="comparison-label-text">Actual</span>
+                    <span class="comparison-label-value" style="color: #236443;">${topic.correct} / ${topic.total}</span>
+                </div>
+                <div class="comparison-bar-background">
+                    <div class="comparison-bar-fill comparison-bar-accuracy" style="width: ${actualPct}%;"></div>
+                </div>
+            </div>
+        </div>`;
 }
 
 
