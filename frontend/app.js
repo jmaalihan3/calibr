@@ -714,602 +714,255 @@ async function sendSubmission() {
  * @param {Array} data.results - Array of result objects
  */
 function renderResults(data) {
-    // Render score summary with Brier Score
-    const scoreSummary = document.getElementById('score-summary');
-    
-    // Build confidence vs performance comparison section HTML
-    let comparisonSectionHTML = '';
-    if (data.average_confidence !== null && data.average_confidence !== undefined && 
-        data.percentage !== null && data.percentage !== undefined) {
-        
-        const avgConfidence = parseFloat(data.average_confidence);
-        const accuracy = parseFloat(data.percentage);
-        const difference = avgConfidence - accuracy;
-        
-        // Determine calibration state
-        let differenceClass = '';
-        let differenceLabel = '';
-        let differenceIcon = '';
-        
-        if (Math.abs(difference) <= 5) {
-            differenceClass = 'well-calibrated';
-            differenceLabel = 'Well-calibrated on average ✓';
-            differenceIcon = '⚖️';
-        } else if (difference > 5) {
-            differenceClass = 'overconfident';
-            differenceLabel = 'Overconfidence';
-            differenceIcon = '📈';
-        } else {
-            differenceClass = 'underconfident';
-            differenceLabel = 'Underconfidence';
-            differenceIcon = '📉';
-        }
-        
-        comparisonSectionHTML = `
-            <div class="calibration-comparison">
-                <h3>Confidence vs. Performance</h3>
-                
-                <div class="comparison-bar-container">
-                    <div class="comparison-label">
-                        <span class="comparison-label-text">Average Confidence</span>
-                        <span class="comparison-label-value" style="color: #174d3c;">${avgConfidence.toFixed(1)}%</span>
-                    </div>
-                    <div class="comparison-bar-background">
-                        <div class="comparison-bar-fill comparison-bar-confidence" style="width: ${avgConfidence}%;"></div>
-                    </div>
-                </div>
-                
-                <div class="comparison-bar-container">
-                    <div class="comparison-label">
-                        <span class="comparison-label-text">Actual Accuracy</span>
-                        <span class="comparison-label-value" style="color: #236443;">${accuracy.toFixed(1)}%</span>
-                    </div>
-                    <div class="comparison-bar-background">
-                        <div class="comparison-bar-fill comparison-bar-accuracy" style="width: ${accuracy}%;"></div>
-                    </div>
-                </div>
-                
-                <div class="comparison-difference ${differenceClass}">
-                    <div class="comparison-difference-label">Difference</div>
-                    <div class="comparison-difference-value">
-                        ${difference >= 0 ? '+' : ''}${difference.toFixed(1)} percentage points
-                    </div>
-                    <div class="comparison-difference-interpretation">
-                        ${differenceIcon} ${differenceLabel}
-                    </div>
-                </div>
+    const total = data.total;
+    const accuracy = parseFloat(data.percentage);
+    const hasConfidence = data.average_confidence !== null && data.average_confidence !== undefined;
+    const hasPrediction = data.predicted_score !== null && data.predicted_score !== undefined;
+    const avgConfidence = hasConfidence ? parseFloat(data.average_confidence) : null;
+
+    // --- Summary: score, prediction, confidence in one row ---
+    const stats = [];
+    stats.push(`
+        <div class="result-stat">
+            <div class="result-stat-head">
+                <p class="result-label">Score</p>
+                ${notePinButtonHTML('accuracy')}
             </div>
-        `;
-    }
-    
-    // Build exam-level prediction vs actual section HTML
-    let predictionSectionHTML = '';
-    if (data.predicted_score !== null && data.predicted_score !== undefined) {
+            <div class="result-big">${data.score}<small> / ${total}</small></div>
+            <div class="result-sub">${formatPct(accuracy)}% correct</div>
+        </div>`);
+
+    let predictedPct = null;
+    if (hasPrediction) {
         const predicted = data.predicted_score;
-        const predictedPct = data.total > 0 ? predicted / data.total * 100 : 0;
-        const actualPct = parseFloat(data.percentage);
-        const error = data.prediction_error !== null && data.prediction_error !== undefined
-            ? data.prediction_error
-            : predicted - data.score;
-        
-        let predictionClass = 'well-calibrated';
-        let predictionLabel = 'Spot on ✓';
-        let predictionIcon = '🎯';
-        if (error > 0) {
-            predictionClass = 'overconfident';
-            predictionLabel = `Overestimated by ${error} question${error === 1 ? '' : 's'}`;
-            predictionIcon = '📈';
-        } else if (error < 0) {
-            predictionClass = 'underconfident';
-            predictionLabel = `Underestimated by ${-error} question${error === -1 ? '' : 's'}`;
-            predictionIcon = '📉';
-        }
-        
-        predictionSectionHTML = `
-            <div class="calibration-comparison prediction-comparison">
-                <h3>Your Prediction vs. Actual Score</h3>
-                
-                <div class="comparison-bar-container">
-                    <div class="comparison-label">
-                        <span class="comparison-label-text">Predicted Score</span>
-                        <span class="comparison-label-value" style="color: #174d3c;">${predicted} / ${data.total} (${predictedPct.toFixed(0)}%)</span>
-                    </div>
-                    <div class="comparison-bar-background">
-                        <div class="comparison-bar-fill comparison-bar-confidence" style="width: ${predictedPct}%;"></div>
-                    </div>
-                </div>
-                
-                <div class="comparison-bar-container">
-                    <div class="comparison-label">
-                        <span class="comparison-label-text">Actual Score</span>
-                        <span class="comparison-label-value" style="color: #236443;">${data.score} / ${data.total} (${actualPct.toFixed(0)}%)</span>
-                    </div>
-                    <div class="comparison-bar-background">
-                        <div class="comparison-bar-fill comparison-bar-accuracy" style="width: ${actualPct}%;"></div>
-                    </div>
-                </div>
-                
-                <div class="comparison-difference ${predictionClass}">
-                    <div class="comparison-difference-label">Difference</div>
-                    <div class="comparison-difference-value">
-                        ${error > 0 ? '+' : ''}${error} question${Math.abs(error) === 1 ? '' : 's'}
-                    </div>
-                    <div class="comparison-difference-interpretation">
-                        ${predictionIcon} ${predictionLabel}
-                    </div>
-                </div>
-            </div>
-        `;
+        predictedPct = total > 0 ? predicted / total * 100 : 0;
+        const error = data.prediction_error ?? (predicted - data.score);
+        const verdict = error === 0
+            ? '<span class="verdict is-good">Spot on</span>'
+            : `<span class="verdict is-off">${Math.abs(error)} too ${error > 0 ? 'high' : 'low'}</span>`;
+        stats.push(`
+            <div class="result-stat">
+                <p class="result-label">You predicted</p>
+                <div class="result-big">${predicted}<small> / ${total}</small></div>
+                <div class="result-sub">${verdict}</div>
+            </div>`);
     }
-    
-    // Per-topic predictions are shown inside each topic's dropdown below
+
+    if (hasConfidence) {
+        const gap = avgConfidence - accuracy;
+        const verdict = calibrationVerdict(gap);
+        stats.push(`
+            <div class="result-stat">
+                <p class="result-label">Avg. confidence</p>
+                <div class="result-big">${formatPct(avgConfidence)}<small>%</small></div>
+                <div class="result-sub"><span class="verdict ${verdict.cls}">${gapText(gap)}</span></div>
+            </div>`);
+    }
+
+    const plotRows = [];
+    if (predictedPct !== null) plotRows.push({ label: 'Predicted', value: predictedPct });
+    if (hasConfidence) plotRows.push({ label: 'Confidence', value: avgConfidence });
+
+    // --- Calibration: Brier and Bias, one verdict scale shared with the gap above ---
+    let calibrationHTML = '';
+    const hasBrier = data.brier_score !== null && data.brier_score !== undefined;
+    const hasBias = data.bias_score !== null && data.bias_score !== undefined;
+    if (hasConfidence || hasBrier || hasBias) {
+        let items = '';
+        if (hasBrier) {
+            const brier = brierVerdict(data.brier_score);
+            items += `
+                <div class="calib-item">
+                    <div class="calib-key">Brier score <small>lower is better · 0 to 1</small></div>
+                    <div class="calib-value"><div class="result-num">${data.brier_score.toFixed(2)}</div><div class="verdict ${brier.cls}">${brier.label}</div></div>
+                </div>`;
+        }
+        if (hasBias) {
+            const bias = calibrationVerdict(data.bias_score * 100);
+            items += `
+                <div class="calib-item">
+                    <div class="calib-key">Bias <small>confidence minus accuracy</small></div>
+                    <div class="calib-value"><div class="result-num">${data.bias_score >= 0 ? '+' : '−'}${Math.abs(data.bias_score).toFixed(2)}</div><div class="verdict ${bias.cls}">${bias.label}</div></div>
+                </div>`;
+        }
+        calibrationHTML = `
+            <div class="calib">
+                <div class="result-section-head">
+                    <p class="result-label">Calibration</p>
+                    ${notePinButtonHTML('calibration')}
+                </div>
+                ${items ? `<div class="calib-grid">${items}</div>` : ''}
+                ${items ? `
+                <details class="calib-explain">
+                    <summary>What do these mean?</summary>
+                    <p>The Brier score measures how close each confidence was to the outcome: 0 is perfect. Bias shows the direction: above zero, you were more sure than your results support; below zero, less sure.</p>
+                </details>` : ''}
+                ${noteSlotHTML('calibration', 'Add a note about confidence & calibration')}
+            </div>`;
+    }
+
+    document.getElementById('score-summary').innerHTML = `
+        <div class="result-stats" style="--stat-count: ${stats.length};">${stats.join('')}</div>
+        ${plotRows.length ? dotPlotHTML(plotRows, accuracy) : ''}
+        ${noteSlotHTML('accuracy', 'Add a note about your score')}
+        ${calibrationHTML}
+    `;
+
+    // Per-topic predictions are shown in each topic's row below
     const topicPredictionsByUnit = {};
     (data.topic_predictions || []).forEach(topic => {
         topicPredictionsByUnit[String(topic.unit || 0)] = topic;
     });
-    
-    // Build calibration section HTML
-    let calibrationSectionHTML = '';
-    
-    // Average Confidence
-    let averageConfidenceHTML = '';
-    if (data.average_confidence !== null && data.average_confidence !== undefined) {
-        averageConfidenceHTML = `
-            <div style="margin-bottom: 20px;">
-                <div style="font-size: 0.9rem; color: #58665b; margin-bottom: 5px;">Average Confidence</div>
-                <div style="font-size: 2rem; font-weight: bold; color: #174d3c;">${data.average_confidence.toFixed(1)}%</div>
-            </div>
-        `;
-    }
-    
-    // Brier Score
-    let brierScoreHTML = '';
-    if (data.brier_score !== null && data.brier_score !== undefined) {
-        // Determine calibration quality
-        let calibrationLabel = '';
-        let calibrationColor = '';
-        if (data.brier_score <= 0.20) {
-            calibrationLabel = 'Excellent calibration ✓';
-            calibrationColor = '#236443';
-        } else if (data.brier_score <= 0.40) {
-            calibrationLabel = 'Good calibration ✓';
-            calibrationColor = '#174d3c';
-        } else if (data.brier_score <= 0.60) {
-            calibrationLabel = 'Poor calibration';
-            calibrationColor = '#895219';
-        } else {
-            calibrationLabel = 'Very poor calibration';
-            calibrationColor = '#a52b2b';
-        }
-        
-        brierScoreHTML = `
-            <div style="margin-bottom: 20px;">
-                <div style="font-size: 0.9rem; color: #58665b; margin-bottom: 5px;">Brier Score</div>
-                <div style="font-size: 2rem; font-weight: bold; color: #174d3c;">${data.brier_score.toFixed(3)}</div>
-                <div style="font-size: 1rem; color: ${calibrationColor}; margin-top: 5px;">${calibrationLabel}</div>
-            </div>
-        `;
-    }
-    
-    // Bias Score
-    let biasScoreHTML = '';
-    if (data.bias_score !== null && data.bias_score !== undefined) {
-        // Determine bias interpretation
-        let biasLabel = '';
-        let biasColor = '';
-        let biasIcon = '';
-        let biasExplanation = '';
-        
-        if (Math.abs(data.bias_score) <= 0.10) {
-            biasLabel = 'Well-calibrated ✓';
-            biasColor = '#236443';
-            biasIcon = '⚖️';
-            biasExplanation = 'Your confidence matches your performance';
-        } else if (data.bias_score > 0.10) {
-            if (data.bias_score <= 0.30) {
-                biasLabel = 'Slightly overconfident';
-                biasColor = '#895219';
-            } else {
-                biasLabel = 'Overconfident';
-                biasColor = '#a52b2b';
-            }
-            biasIcon = '📈';
-            biasExplanation = 'You tend to be confident even when incorrect';
-        } else {  // bias_score < -0.10
-            if (data.bias_score >= -0.30) {
-                biasLabel = 'Slightly underconfident';
-                biasColor = '#174d3c';
-            } else {
-                biasLabel = 'Underconfident';
-                biasColor = '#58665b';
-            }
-            biasIcon = '📉';
-            biasExplanation = 'You tend to lack confidence even when correct';
-        }
-        
-        biasScoreHTML = `
-            <div>
-                <div style="font-size: 0.9rem; color: #58665b; margin-bottom: 5px;">
-                    ${biasIcon} Bias Score
-                </div>
-                <div style="font-size: 2rem; font-weight: bold; color: #174d3c;">
-                    ${data.bias_score >= 0 ? '+' : ''}${data.bias_score.toFixed(3)}
-                </div>
-                <div style="font-size: 1rem; color: ${biasColor}; margin-top: 5px;">
-                    ${biasLabel}
-                </div>
-                <div style="font-size: 0.85rem; color: #526055; margin-top: 10px;">
-                    ${biasExplanation}
-                </div>
-            </div>
-        `;
-    }
-    
-    // Combine all under Calibration header if any exist
-    if (averageConfidenceHTML || brierScoreHTML || biasScoreHTML) {
-        calibrationSectionHTML = `
-            <div style="margin-top: 20px; padding-top: 20px; border-top: 1px solid #b7bdb0;">
-                <div class="note-anchor-head">
-                    <h3 style="font-size: 1.2rem; color: #24312d;">Calibration</h3>
-                    ${notePinButtonHTML('calibration')}
-                </div>
-                ${averageConfidenceHTML}
-                ${brierScoreHTML}
-                ${biasScoreHTML}
-                ${noteSlotHTML('calibration', 'Add a note about confidence & calibration')}
-            </div>
-        `;
-    }
-    
-    scoreSummary.innerHTML = `
-        <div>
-            <div class="note-anchor-head">
-                <h3 style="font-size: 1.2rem; color: #24312d;">Accuracy</h3>
-                ${notePinButtonHTML('accuracy')}
-            </div>
-            <div class="score">${data.score} / ${data.total}</div>
-            <div class="percentage">${data.percentage}%</div>
-        </div>
-        ${predictionSectionHTML}
-        ${noteSlotHTML('accuracy', 'Add a note about your score')}
-        ${comparisonSectionHTML}
-        ${calibrationSectionHTML}
-    `;
-    
+
     // Group results by unit
     const resultsByUnit = {};
     data.results.forEach((result, index) => {
         const question = state.questions.find(q => q.id === result.question_id);
         const unit = result.unit || (question && question.unit) || 0;
         const unitName = result.unit_name || (question && question.unit_name) || 'Uncategorized';
-        
         if (!resultsByUnit[unit]) {
-            resultsByUnit[unit] = {
-                unitName: unitName,
-                results: []
-            };
+            resultsByUnit[unit] = { unitName: unitName, results: [] };
         }
-        
-        resultsByUnit[unit].results.push({
-            ...result,
-            originalIndex: index,
-            unit: unit,
-            unitName: unitName
-        });
+        resultsByUnit[unit].results.push({ ...result, originalIndex: index, unit: unit, unitName: unitName });
     });
-    
-    // Sort units by number
     const sortedUnits = Object.keys(resultsByUnit).sort((a, b) => parseInt(a) - parseInt(b));
-    
-    // Render results grouped by unit
-    const resultsDetails = document.getElementById('results-details');
-    let htmlContent = '';
-    
+
+    // Header context: which topics, how many questions
+    document.getElementById('results-meta').textContent = [
+        ...sortedUnits.map(unit => resultsByUnit[unit].unitName),
+        `${total} question${total === 1 ? '' : 's'}`
+    ].join(' · ');
+
+    // --- Topics: collapsed rows that can be compared without opening ---
+    let htmlContent = '<p class="result-label results-topics-label">By topic</p><div class="results-topics">';
+
     sortedUnits.forEach(unit => {
         const unitData = resultsByUnit[unit];
         const unitResults = unitData.results;
         const unitCorrect = unitResults.filter(r => r.is_correct).length;
         const unitTotal = unitResults.length;
-        
-        // Calculate unit-specific confidence vs performance
-        let unitComparisonHTML = '';
-        const resultsWithConfidence = unitResults.filter(r => r.confidence !== null && r.confidence !== undefined);
-        
-        if (resultsWithConfidence.length > 0) {
-            // Calculate unit average confidence
-            const unitConfidenceSum = resultsWithConfidence.reduce((sum, r) => sum + r.confidence, 0);
-            const unitAvgConfidence = unitConfidenceSum / resultsWithConfidence.length;
-            
-            // Calculate unit accuracy
-            const unitAccuracy = (unitCorrect / unitTotal) * 100;
-            
-            // Calculate difference
-            const unitDifference = unitAvgConfidence - unitAccuracy;
-            
-            // Determine calibration state
-            let unitDiffClass = '';
-            let unitDiffLabel = '';
-            let unitDiffIcon = '';
-            
-            if (Math.abs(unitDifference) <= 5) {
-                unitDiffClass = 'well-calibrated';
-                unitDiffLabel = 'Well-calibrated ✓';
-                unitDiffIcon = '⚖️';
-            } else if (unitDifference > 5) {
-                unitDiffClass = 'overconfident';
-                unitDiffLabel = 'Overconfidence';
-                unitDiffIcon = '📈';
-            } else {
-                unitDiffClass = 'underconfident';
-                unitDiffLabel = 'Underconfidence';
-                unitDiffIcon = '📉';
-            }
-            
-            unitComparisonHTML = `
-                <div class="calibration-comparison" style="margin: 0; border-radius: 0; border-bottom: 1px solid #a5ae9f;">
-                    <h4 style="font-size: 1rem; color: #24312d; margin-bottom: 15px; font-weight: 600;">Confidence vs. Performance</h4>
-                    
-                    <div class="comparison-bar-container">
-                        <div class="comparison-label">
-                            <span class="comparison-label-text">Average Confidence</span>
-                            <span class="comparison-label-value" style="color: #174d3c;">${unitAvgConfidence.toFixed(1)}%</span>
-                        </div>
-                        <div class="comparison-bar-background">
-                            <div class="comparison-bar-fill comparison-bar-confidence" style="width: ${unitAvgConfidence}%;"></div>
-                        </div>
-                    </div>
-                    
-                    <div class="comparison-bar-container">
-                        <div class="comparison-label">
-                            <span class="comparison-label-text">Actual Accuracy</span>
-                            <span class="comparison-label-value" style="color: #236443;">${unitAccuracy.toFixed(1)}%</span>
-                        </div>
-                        <div class="comparison-bar-background">
-                            <div class="comparison-bar-fill comparison-bar-accuracy" style="width: ${unitAccuracy}%;"></div>
-                        </div>
-                    </div>
-                    
-                    <div class="comparison-difference ${unitDiffClass}">
-                        <div class="comparison-difference-label">Difference</div>
-                        <div class="comparison-difference-value" style="font-size: 1.3rem;">
-                            ${unitDifference >= 0 ? '+' : ''}${unitDifference.toFixed(1)} percentage points
-                        </div>
-                        <div class="comparison-difference-interpretation" style="font-size: 0.9rem;">
-                            ${unitDiffIcon} ${unitDiffLabel}
-                        </div>
-                    </div>
-                </div>
-            `;
+        const unitAccuracy = unitTotal > 0 ? unitCorrect / unitTotal * 100 : 0;
+
+        let unitPlotHTML = '';
+        const withConfidence = unitResults.filter(r => r.confidence !== null && r.confidence !== undefined);
+        if (withConfidence.length > 0) {
+            const unitConfidence = withConfidence.reduce((sum, r) => sum + r.confidence, 0) / withConfidence.length;
+            unitPlotHTML = dotPlotHTML([{ label: 'Confidence', value: unitConfidence }], unitAccuracy);
         }
-        
-        const unitPct = unitTotal > 0 ? Math.round(unitCorrect / unitTotal * 100) : 0;
+
         const unitTitle = unit !== '0' ? `Unit ${unit}: ${unitData.unitName}` : unitData.unitName;
-        const topicPredictionHTML = buildTopicPredictionBlock(topicPredictionsByUnit[unit]);
+        const unitMeta = `${unit !== '0' ? `Unit ${unit} · ` : ''}${unitTotal} question${unitTotal === 1 ? '' : 's'}`;
         // Topic notes need the unit the API knows (questions without one can't be grouped)
         const rawUnit = data.results[unitResults[0].originalIndex].unit;
         const topicAnchor = rawUnit != null && rawUnit !== '' ? `topic:${rawUnit}` : null;
-        
-        // Collapsed by default: the summary row shows only topic accuracy
+
         htmlContent += `
             <details class="unit-section">
                 <summary class="unit-header">
-                    <h3>${escapeHtml(unitTitle)}</h3>
-                    <span class="unit-score">${unitCorrect} / ${unitTotal} correct · ${unitPct}%</span>
+                    <span class="unit-title"><h3>${escapeHtml(unitData.unitName)}</h3><small>${unitMeta}</small></span>
+                    <span class="unit-bar" aria-hidden="true"><span style="width: ${unitAccuracy}%;"></span></span>
+                    <span class="unit-score">${unitCorrect}/${unitTotal}<span class="visually-hidden"> correct</span></span>
+                    ${topicPredictionChipHTML(topicPredictionsByUnit[unit])}
                     ${topicAnchor ? notePinButtonHTML(topicAnchor) : ''}
                     <span class="unit-chevron" aria-hidden="true">▾</span>
                 </summary>
                 <div class="unit-details">
-                ${topicPredictionHTML}
-                ${unitComparisonHTML}
-                ${topicAnchor ? noteSlotHTML(topicAnchor, `Add a note about ${unitTitle}`) : ''}
-                
-                <div class="questions-container">
+                    ${unitPlotHTML}
+                    ${topicAnchor ? noteSlotHTML(topicAnchor, `Add a note about ${unitTitle}`) : ''}
+                    <div class="questions-container">
         `;
-        
+
         unitResults.forEach((result) => {
             const questionNum = result.originalIndex + 1;
-            const resultClass = result.is_correct ? 'result-correct' : 'result-incorrect';
-            const resultIcon = result.is_correct ? '✓' : '✗';
-            const resultText = result.is_correct ? 'Correct' : 'Incorrect';
-            
-            // Determine header text (use review.title if available, otherwise a default)
-            let headerText = `Question ${questionNum}`;
-            if (result.review && result.review.title) {
-                headerText = `Q${questionNum}: ${result.review.title}`;
-            }
-            
-            // Confidence display
-            let confidenceText = 'N/A';
-            let confidenceColor = '#58665b';
-            if (result.confidence !== null && result.confidence !== undefined) {
-                confidenceText = `${result.confidence}%`;
-                if (result.confidence >= 70) {
-                    confidenceColor = '#236443';
-                } else if (result.confidence >= 40) {
-                    confidenceColor = '#174d3c';
-                } else {
-                    confidenceColor = '#895219';
-                }
-            }
-            
-            // Build the question feedback content
-            let feedbackHTML = '';
-            
-            // Check if we have the new format (choices with explanations)
-            if (result.choices && Array.isArray(result.choices)) {
-                // New format with rich explanations
-                
-                // Find user's selected choice and correct choice
-                const userChoice = result.user_answer !== null 
-                    ? result.choices[result.user_answer] 
-                    : null;
-                const correctChoice = result.choices[result.correct_answer];
-                
-                feedbackHTML = `
-                    <div class="question-feedback-content">
-                        <div class="feedback-section">
-                            <h4>Question</h4>
-                            <p>${result.question_text}</p>
-                        </div>
-                        
-                        <div class="feedback-section">
-                            <h4>Your Answer</h4>
-                            <div class="answer-box ${result.is_correct ? 'correct-answer-box' : 'incorrect-answer-box'}">
-                                <div class="answer-text">
-                                    ${userChoice ? userChoice.text : 'Not answered'}
-                                </div>
-                                <div class="answer-meta">
-                                    <span class="result-badge ${resultClass}">
-                                        ${resultIcon} ${resultText}
-                                    </span>
-                                    <span class="confidence-badge" style="color: ${confidenceColor};">
-                                        Confidence: ${confidenceText}
-                                    </span>
-                                </div>
-                            </div>
-                        </div>
-                        
-                        <div class="feedback-section">
-                            <h4>Correct Answer</h4>
-                            <div class="answer-box correct-answer-box">
-                                <div class="answer-text">
-                                    ${correctChoice.text}
-                                </div>
-                            </div>
-                            <div class="explanation-box">
-                                <strong>Explanation:</strong> ${correctChoice.explanation}
-                            </div>
-                        </div>
-                `;
-                
-                // Show misconception feedback only if answered incorrectly
-                if (!result.is_correct && userChoice && userChoice.misconception_id) {
-                    feedbackHTML += `
-                        <div class="feedback-section misconception-section">
-                            <h4>Misconception Associated with Your Answer</h4>
-                            <div class="misconception-box">
-                                ${userChoice.explanation}
-                            </div>
-                            <p class="misconception-note">
-                                Note: This describes a common misunderstanding associated with this answer choice,
-                                not necessarily a statement of your beliefs.
-                            </p>
-                        </div>
-                    `;
-                }
-                
-                // Show learning objective and related concepts if available
-                if (result.review) {
-                    if (result.review.learning_objective) {
-                        feedbackHTML += `
-                            <div class="feedback-section">
-                                <h4>Learning Objective</h4>
-                                <p>${result.review.learning_objective}</p>
-                            </div>
-                        `;
-                    }
-                    
-                    if (result.review.related_concepts && result.review.related_concepts.length > 0) {
-                        const conceptsHTML = result.review.related_concepts
-                            .map(concept => `<span class="concept-tag">${concept}</span>`)
-                            .join('');
-                        feedbackHTML += `
-                            <div class="feedback-section">
-                                <h4>Related Concepts</h4>
-                                <div class="concepts-container">
-                                    ${conceptsHTML}
-                                </div>
-                            </div>
-                        `;
-                    }
-                }
-                
-                feedbackHTML += `</div>`;
-                
-            } else {
-                // Fallback to old format (for backwards compatibility)
-                const userAnswer = result.user_answer !== null 
-                    ? result.options[result.user_answer] 
-                    : 'Not answered';
-                const correctAnswer = result.options[result.correct_answer];
-                
-                feedbackHTML = `
-                    <div class="question-feedback-content">
-                        <div class="feedback-section">
-                            <h4>Question</h4>
-                            <p>${result.question_text}</p>
-                        </div>
-                        
-                        <div class="feedback-section">
-                            <h4>Your Answer</h4>
-                            <div class="answer-box ${result.is_correct ? 'correct-answer-box' : 'incorrect-answer-box'}">
-                                ${userAnswer}
-                            </div>
-                            <div class="answer-meta">
-                                <span class="result-badge ${resultClass}">
-                                    ${resultIcon} ${resultText}
-                                </span>
-                                <span class="confidence-badge" style="color: ${confidenceColor};">
-                                    Confidence: ${confidenceText}
-                                </span>
-                            </div>
-                        </div>
-                        
-                        <div class="feedback-section">
-                            <h4>Correct Answer</h4>
-                            <div class="answer-box correct-answer-box">
-                                ${correctAnswer}
-                            </div>
-                        </div>
-                    </div>
-                `;
-            }
-            
-            // Generate unique ID for accordion
-            const accordionId = `question-${questionNum}`;
+            const hasQConfidence = result.confidence !== null && result.confidence !== undefined;
+            const confidentMiss = !result.is_correct && hasQConfidence && result.confidence >= 70;
             const questionAnchor = `question:${result.question_id}`;
-            
+            const title = result.review && result.review.title ? result.review.title : `Question ${questionNum}`;
+
             htmlContent += `
-                <div class="question-card">
-                    <div class="question-header ${resultClass}" onclick="toggleQuestion('${accordionId}')">
-                        <div class="question-header-content">
-                            <span class="result-icon">${resultIcon}</span>
-                            <span class="question-title">${headerText}</span>
-                        </div>
+                <details class="question-card">
+                    <summary class="question-header">
+                        <span class="result-mark ${result.is_correct ? 'is-correct' : 'is-incorrect'}" aria-hidden="true">${result.is_correct ? '✓' : '✗'}</span>
+                        <span class="question-title"><span class="question-num">Q${questionNum}</span> ${title}<span class="visually-hidden">, ${result.is_correct ? 'correct' : 'incorrect'}</span>${confidentMiss ? '<span class="confident-miss">Confident miss</span>' : ''}</span>
+                        <span class="question-confidence">${hasQConfidence ? `${result.confidence}% sure` : ''}</span>
                         ${notePinButtonHTML(questionAnchor, { small: true })}
-                        <span class="expand-icon" id="${accordionId}-icon">▼</span>
-                    </div>
-                    <div class="question-content" id="${accordionId}" style="display: none;">
-                        ${feedbackHTML}
+                    </summary>
+                    <div class="question-content">
+                        ${questionFeedbackHTML(result)}
                         ${noteSlotHTML(questionAnchor, `Add a note about Q${questionNum}`)}
                     </div>
-                </div>
+                </details>
             `;
         });
-        
+
         htmlContent += `
-                </div>
+                    </div>
                 </div>
             </details>
         `;
     });
-    
+    htmlContent += '</div>';
+
+    const resultsDetails = document.getElementById('results-details');
     resultsDetails.innerHTML = htmlContent;
-    
+
     // Render math with MathJax in results
     if (window.MathJax) {
         MathJax.typesetPromise([resultsDetails])
             .catch((err) => console.error('MathJax rendering error:', err));
     }
-    
+
     // Notes are independent of the results above: a failure here never blocks them
     loadNotesForResults(data);
 }
 
 
 /**
+ * Answer review for one question: the question, your answer vs. the correct one,
+ * the explanation, and (if wrong) the misconception tied to your answer.
+ *
+ * @param {Object} result - one entry of data.results from the API
+ * @returns {string} HTML
+ */
+function questionFeedbackHTML(result) {
+    const newFormat = result.choices && Array.isArray(result.choices);
+    const options = newFormat ? result.choices.map(c => c.text) : result.options;
+    const userChoice = newFormat && result.user_answer !== null ? result.choices[result.user_answer] : null;
+    const correctChoice = newFormat ? result.choices[result.correct_answer] : null;
+    const userText = result.user_answer !== null && result.user_answer !== undefined
+        ? options[result.user_answer] : 'Not answered';
+    const correctText = options[result.correct_answer];
+
+    let html = `
+        <div class="question-feedback-content">
+            <p class="feedback-question">${result.question_text}</p>
+            <dl class="answer-list">
+                ${result.is_correct
+                    ? `<dt>Your answer</dt><dd class="answer-right">${userText} <span class="answer-tag">Correct</span></dd>`
+                    : `<dt>Your answer</dt><dd class="answer-wrong">${userText}</dd>
+                       <dt>Correct</dt><dd class="answer-right">${correctText}</dd>`}
+            </dl>`;
+
+    if (correctChoice && correctChoice.explanation) {
+        html += `<p class="feedback-explanation">${correctChoice.explanation}</p>`;
+    }
+    if (!result.is_correct && userChoice && userChoice.misconception_id) {
+        html += `<p class="feedback-misconception"><strong>Common misconception behind this answer:</strong> ${userChoice.explanation}</p>`;
+    }
+    if (result.review && result.review.learning_objective) {
+        html += `<p class="feedback-meta"><strong>Learning objective:</strong> ${result.review.learning_objective}</p>`;
+    }
+    if (result.review && result.review.related_concepts && result.review.related_concepts.length > 0) {
+        html += `<div class="concepts-container">${result.review.related_concepts
+            .map(concept => `<span class="concept-tag">${concept}</span>`).join('')}</div>`;
+    }
+    return html + '</div>';
+}
+
+
+/**
  * Escape text for safe insertion into HTML strings.
- * 
+ *
  * @param {string} text
  * @returns {string}
  */
@@ -1320,66 +973,91 @@ function escapeHtml(text) {
 }
 
 
+/** A percentage without a trailing ".0": 70, 66.7. */
+function formatPct(value) {
+    return String(Math.round(value * 10) / 10);
+}
+
+
 /**
- * Build the prediction panel shown inside one topic's dropdown on the results page:
- * predicted vs actual for that topic.
- * 
+ * One verdict for "confidence minus accuracy", used for the exam, each topic and
+ * the Bias score, so the page never gives two different verdicts for one gap.
+ *
+ * @param {number} gapPts - average confidence minus accuracy, in percentage points
+ * @returns {{cls: string, label: string}}
+ */
+function calibrationVerdict(gapPts) {
+    const size = Math.abs(gapPts);
+    if (size <= 5) return { cls: 'is-good', label: 'Well calibrated' };
+    const direction = gapPts > 0 ? 'overconfident' : 'underconfident';
+    return { cls: 'is-off', label: size <= 30 ? `Slightly ${direction}` : direction[0].toUpperCase() + direction.slice(1) };
+}
+
+
+/** "+8 pts over accuracy", "5 pts under accuracy" or "Matches accuracy". */
+function gapText(gapPts) {
+    const rounded = Math.round(gapPts);
+    if (rounded === 0) return 'Matches accuracy';
+    return `${rounded > 0 ? '+' : '−'}${Math.abs(rounded)} pts ${rounded > 0 ? 'over' : 'under'} accuracy`;
+}
+
+
+/** Brier score verdict (0 is perfect). */
+function brierVerdict(brier) {
+    if (brier <= 0.20) return { cls: 'is-good', label: 'Excellent' };
+    if (brier <= 0.40) return { cls: 'is-good', label: 'Good' };
+    if (brier <= 0.60) return { cls: 'is-off', label: 'Poor' };
+    return { cls: 'is-bad', label: 'Very poor' };
+}
+
+
+/**
+ * Dot plot on a shared 0–100 axis: each row's value against actual accuracy,
+ * with the gap between them highlighted. The last row is always "Actual".
+ *
+ * @param {Array<{label: string, value: number}>} rows
+ * @param {number} actual - accuracy, 0–100
+ * @returns {string} HTML
+ */
+function dotPlotHTML(rows, actual) {
+    const clamp = v => Math.max(0, Math.min(100, v));
+    const a = clamp(actual);
+    const rowHTML = (label, value, isActual) => {
+        const v = clamp(value);
+        const gap = isActual ? '' : `<span class="dp-gap" style="left: ${Math.min(v, a)}%; width: ${Math.abs(v - a)}%;"></span>`;
+        return `
+            <div class="dp-row${isActual ? ' is-actual' : ''}">
+                <span class="dp-label">${label}</span>
+                <span class="dp-track">${gap}<span class="dp-ref" style="left: ${a}%;"></span><span class="dp-dot" style="left: ${v}%;"></span></span>
+                <span class="dp-value">${formatPct(value)}%</span>
+            </div>`;
+    };
+    const summary = [...rows.map(r => `${r.label} ${formatPct(r.value)}%`), `actual ${formatPct(actual)}%`].join(', ');
+    return `
+        <div class="dot-plot" role="img" aria-label="${escapeAttr(summary)}">
+            ${rows.map(r => rowHTML(r.label, r.value, false)).join('')}
+            ${rowHTML('Actual', actual, true)}
+            <div class="dp-axis" aria-hidden="true"><span></span><span class="dp-ticks"><span>0</span><span>50</span><span>100</span></span><span></span></div>
+        </div>`;
+}
+
+
+/**
+ * Prediction chip for a topic's summary row: "predicted 4", amber when it missed.
+ *
  * @param {Object|undefined} topic - one entry of data.topic_predictions from the API
  * @returns {string} HTML ('' if no topic predictions were made for this exam)
  */
-function buildTopicPredictionBlock(topic) {
-    if (!topic) {
-        return '';
-    }
-    
+function topicPredictionChipHTML(topic) {
+    if (!topic) return '';
     if (topic.predicted === null || topic.predicted === undefined) {
-        return `
-            <div class="calibration-comparison topic-result">
-                <h4>Your Prediction</h4>
-                <p class="text-muted">No prediction made for this topic.</p>
-            </div>`;
+        return '<span class="prediction-chip">no prediction</span>';
     }
-    
-    const actualPct = topic.total > 0 ? topic.correct / topic.total * 100 : 0;
-    const predictedPct = topic.total > 0 ? topic.predicted / topic.total * 100 : 0;
     const error = topic.prediction_error ?? (topic.predicted - topic.correct);
-    let cls = 'well-calibrated';
-    let label = '🎯 Spot on';
-    if (error > 0) {
-        cls = 'overconfident';
-        label = `📈 Overestimated by ${error}`;
-    } else if (error < 0) {
-        cls = 'underconfident';
-        label = `📉 Underestimated by ${-error}`;
+    if (error === 0) {
+        return `<span class="prediction-chip">predicted ${topic.predicted} ✓<span class="visually-hidden"> (spot on)</span></span>`;
     }
-    
-    return `
-        <div class="calibration-comparison topic-result">
-            <div class="topic-result-header">
-                <h4>Your Prediction vs. Actual</h4>
-                <span class="topic-result-verdict comparison-difference ${cls}">
-                    <span class="comparison-difference-interpretation">${label}</span>
-                </span>
-            </div>
-            <div class="comparison-bar-container">
-                <div class="comparison-label">
-                    <span class="comparison-label-text">Predicted</span>
-                    <span class="comparison-label-value" style="color: #174d3c;">${topic.predicted} / ${topic.total}</span>
-                </div>
-                <div class="comparison-bar-background">
-                    <div class="comparison-bar-fill comparison-bar-confidence" style="width: ${predictedPct}%;"></div>
-                </div>
-            </div>
-            <div class="comparison-bar-container">
-                <div class="comparison-label">
-                    <span class="comparison-label-text">Actual</span>
-                    <span class="comparison-label-value" style="color: #236443;">${topic.correct} / ${topic.total}</span>
-                </div>
-                <div class="comparison-bar-background">
-                    <div class="comparison-bar-fill comparison-bar-accuracy" style="width: ${actualPct}%;"></div>
-                </div>
-            </div>
-        </div>`;
+    return `<span class="prediction-chip is-off">predicted ${topic.predicted}<span class="visually-hidden"> (${Math.abs(error)} too ${error > 0 ? 'high' : 'low'})</span></span>`;
 }
 
 
@@ -1514,26 +1192,6 @@ function showError(message) {
 }
 
 
-/**
- * Toggle the visibility of a question's feedback content.
- * 
- * @param {string} questionId - ID of the question element to toggle
- */
-function toggleQuestion(questionId) {
-    const content = document.getElementById(questionId);
-    const icon = document.getElementById(`${questionId}-icon`);
-    
-    if (content.style.display === 'none') {
-        content.style.display = 'block';
-        icon.textContent = '▲';
-    } else {
-        content.style.display = 'none';
-        icon.textContent = '▼';
-    }
-}
-
-// Make toggleQuestion globally accessible
-window.toggleQuestion = toggleQuestion;
 
 
 /**
@@ -2857,7 +2515,6 @@ function noteButtonSelector(action, noteId) {
 function openNoteAncestors(el) {
     for (let node = el && el.parentElement; node; node = node.parentElement) {
         if (node.tagName === 'DETAILS') node.open = true;
-        if (node.classList.contains('question-content') && node.style.display === 'none') toggleQuestion(node.id);
     }
 }
 

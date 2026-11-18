@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Calibr | Study Studio</title>
-    <link rel="stylesheet" href="/styles.css?v=study-studio-14">
+    <link rel="stylesheet" href="/styles.css?v=study-studio-15">
     <script>
         MathJax = {
             tex: {
@@ -311,7 +311,10 @@
         <!-- Results Section: Score and answer review -->
         <section id="results-section" class="section">
             <div class="card">
-                <h2>Exam Results</h2>
+                <div class="results-head">
+                    <h2>Exam results</h2>
+                    <p id="results-meta" class="results-meta"></p>
+                </div>
                 
                 <div id="score-summary">
                     <!-- Score will be inserted here -->
@@ -361,8 +364,8 @@
                 <div id="note-toast" class="note-toast" hidden></div>
 
                 <div id="results-actions">
-                    <button id="new-exam-btn" class="btn btn-primary">Take Another Exam</button>
-                    <button id="view-history-from-results-btn" class="btn btn-secondary" style="display: none; margin-left: 10px;">View Exam History</button>
+                    <button id="new-exam-btn" class="btn btn-primary">Take another exam</button>
+                    <button id="view-history-from-results-btn" class="btn btn-secondary" style="display: none;">View exam history</button>
                 </div>
             </div>
         </section>
@@ -379,6 +382,6 @@
     </aside>
     </div>
 
-    <script src="/app.js?v=study-studio-14"></script>
+    <script src="/app.js?v=study-studio-15"></script>
 </body>
 </html>
