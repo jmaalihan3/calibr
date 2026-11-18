@@ -1573,7 +1573,7 @@ input[type="radio"], input[type="range"] { accent-color: var(--studio-forest); }
 .unit-section .unit-header h3 { flex: 1; min-width: 0; }
 .unit-chevron { color: #174d3c; font-size: 1.1rem; line-height: 1; transition: transform 0.15s ease; }
 .unit-section[open] .unit-chevron { transform: rotate(180deg); }
-@media (prefers-reduced-motion: reduce) { .unit-chevron { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .unit-chevron, .notebook-chevron { transition: none; } }
 
 /* Results: per-topic predicted vs actual (inside a topic's dropdown) */
 .unit-details > .topic-result { margin: 0; border-radius: 0; border-bottom: 1px solid #a5ae9f; padding: 20px 25px; }
@@ -1593,4 +1593,59 @@ input[type="radio"], input[type="range"] { accent-color: var(--studio-forest); }
     .topic-prediction-label { grid-column: 1 / -1; }
     .topic-prediction-value { font-size: 1rem; }
     #confirm-topic-predictions-btn { width: 100%; }
+}
+
+/* Results: optional assessment notes (below the topic sections, above the actions) */
+.visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+/* Notebook card: deliberately unlike the filled topic bars above it
+   (note-paper surface, amber edge, pen icon, latest-note excerpt). */
+.assessment-notes { --note-amber: #895219; --note-paper: #fdf8ec; --note-edge: #e6d8bb; --note-tint: #f1e3c8; margin: 32px 0 28px; }
+.card .reflect-label { margin: 0 0 8px; font: 600 0.68rem/1.4 system-ui, sans-serif; letter-spacing: 0.14em; text-transform: uppercase; color: var(--note-amber); }
+.notebook { border: 1px solid var(--note-edge); border-left: 4px solid var(--note-amber); border-radius: 8px; background: var(--note-paper); }
+.notebook-summary { list-style: none; cursor: pointer; display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 2px 12px; padding: 14px 18px; border-radius: 0 7px 7px 0; }
+.notebook-summary::-webkit-details-marker { display: none; }
+.notebook-summary:hover { background: #faf1dd; }
+.notebook-summary:focus-visible { outline: 2px solid var(--studio-forest); outline-offset: 2px; }
+.notebook-pen { grid-row: span 2; width: 34px; height: 34px; display: grid; place-items: center; border-radius: 50%; background: var(--note-tint); color: var(--note-amber); font-size: 1.05rem; }
+.notebook-summary h3 { margin: 0; font: 1.2rem/1.3 Georgia, serif; color: var(--studio-ink); }
+.notebook-count { padding: 3px 10px; border-radius: 999px; background: var(--note-tint); color: var(--note-amber); font-size: 0.78rem; font-weight: 600; white-space: nowrap; }
+.notebook-chevron { color: var(--note-amber); font-size: 1rem; line-height: 1; transition: transform 0.15s ease; }
+.notebook[open] .notebook-chevron { transform: rotate(180deg); }
+.notebook-excerpt { grid-column: 2 / -1; font: italic 0.92rem/1.4 Georgia, serif; color: #6a6355; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.notebook[open] .notebook-excerpt { display: none; }
+.notebook[open] .notebook-pen { grid-row: auto; }
+.notebook-panel { padding: 4px 18px 18px; }
+.notebook-divider { border: 0; border-top: 1px dashed var(--note-edge); margin: 4px 0 16px; }
+.notebook .note-item { background: #fffdf8; }
+.note-textarea { display: block; width: 100%; min-height: 6.5rem; padding: 12px 14px; border: 1px solid var(--studio-line); border-radius: 7px; background: #fffdf8; color: var(--studio-ink); font: inherit; line-height: 1.5; resize: vertical; }
+.note-textarea:hover { border-color: #8fa08b; }
+.note-textarea:focus { border-color: var(--studio-forest); }
+.note-form-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 10px; }
+.note-association-field { display: grid; gap: 4px; min-width: 0; flex: 0 1 26rem; }
+.note-association-field label, .note-edit-association label { font-size: 0.85rem; font-weight: 500; color: #526055; }
+.note-association-select { width: 100%; min-height: 44px; padding: 8px 10px; border: 1px solid var(--studio-line); border-radius: 7px; background: #fffdf8; color: var(--studio-ink); font: inherit; font-size: 0.95rem; text-overflow: ellipsis; }
+.card .note-hint { margin: 6px 0 0; font-size: 0.8rem; color: #6a776c; }
+.card .note-status { min-height: 1.4em; margin: 8px 0 0; font-size: 0.9rem; color: var(--studio-forest); }
+.card .note-status.is-error { color: #9a3b2e; }
+.notes-list { list-style: none; display: grid; gap: 12px; }
+.note-item { padding: 14px 16px; border: 1px solid #d2d5c9; border-radius: 8px; background: #fbfaf4; }
+.note-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; margin-bottom: 8px; }
+.note-chip { display: inline-block; max-width: 100%; padding: 2px 10px; border-radius: 999px; background: #e7ead9; color: var(--studio-forest); font-size: 0.8rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.note-chip.note-chip--question { background: #eef3ea; border: 1px solid #b9c8b4; }
+.note-time { font-size: 0.8rem; color: #6a776c; }
+.card .note-content { margin: 0; color: var(--studio-ink); white-space: pre-wrap; overflow-wrap: anywhere; }
+.note-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.note-actions .btn, .note-confirm .btn { min-height: 36px; padding: 6px 14px; font-size: 0.875rem; }
+.btn-danger { background: #9a3b2e; color: #fff; }
+.btn-danger:hover { background: #7f2f24; }
+.note-confirm { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 10px; padding: 10px 12px; border-radius: 7px; background: #f6e9e4; }
+.card .note-confirm p { margin: 0; color: #7f2f24; font-size: 0.9rem; font-weight: 500; }
+.note-edit-association { display: grid; gap: 4px; margin-top: 10px; max-width: 26rem; }
+@media (max-width: 700px) {
+    .note-association-field { flex-basis: 100%; }
+    #add-note-btn { width: 100%; }
+    .card .note-hint { display: none; }
+    .note-item { padding: 12px; }
+    .notebook-summary { padding: 12px 14px; column-gap: 10px; }
+    .notebook-panel { padding: 4px 12px 14px; }
 }

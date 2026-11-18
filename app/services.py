@@ -370,6 +370,7 @@ def submit_exam(exam_id: int, answers: Dict[str, int], confidence: Dict[str, int
     db.update_exam_score(exam_id, score, predicted_score)
     
     return {
+        "exam_id": exam_id,
         "score": score,
         "total": total_questions,
         "percentage": round(percentage, 2),
@@ -470,6 +471,7 @@ def get_exam_results(exam_id: int) -> Dict:
     average_confidence = (confidence_sum / confidence_count) if confidence_count > 0 else None
     
     return {
+        "exam_id": exam_id,
         "score": score,
         "total": total_questions,
         "percentage": round(percentage, 2),
@@ -544,3 +546,161 @@ def get_user_exam_trends(user_id: str) -> Dict:
     """
     trends = db.get_user_exam_trends(user_id)
     return {"trends": trends}
+
+
+# ============================================================================
+# Assessment Notes
+# ============================================================================
+
+NOTE_ASSOCIATION_TYPES = ("general", "accuracy", "calibration", "question")
+MAX_NOTE_LENGTH = 5000
+
+
+class InvalidNoteError(ValueError):
+    """Raised when note content or its association is invalid."""
+
+
+class NoteNotFoundError(ValueError):
+    """Raised when a note doesn't exist for the given exam attempt."""
+
+
+class ExamNotCompletedError(ValueError):
+    """Raised when notes are requested for an exam that hasn't been submitted."""
+
+
+def _note_exam(exam_id: int, user_id: Optional[str]) -> Dict:
+    """
+    Load an exam for note operations and check the caller may use it.
+    
+    An exam owned by a user is visible only to that user; any other caller gets
+    "not found" so exam ids aren't leaked. Anonymous exams are open to anyone with
+    the id, matching GET /api/exams/{exam_id}/results.
+    
+    Raises:
+        ValueError: exam not found (or owned by someone else)
+        ExamNotCompletedError: exam not yet submitted
+    """
+    exam = db.get_exam_meta(exam_id)
+    if not exam or (exam["user_id"] is not None and exam["user_id"] != (str(user_id) if user_id else None)):
+        raise ValueError(f"Exam {exam_id} not found")
+    if exam["completed_at"] is None:
+        raise ExamNotCompletedError("Notes can be added once the exam has been submitted")
+    return exam
+
+
+def _clean_content(content: Optional[str]) -> str:
+    text = (content or "").strip()
+    if not text:
+        raise InvalidNoteError("Note can't be empty")
+    if len(text) > MAX_NOTE_LENGTH:
+        raise InvalidNoteError(f"Note must be at most {MAX_NOTE_LENGTH} characters")
+    return text
+
+
+def _clean_association(association: Optional[Dict], exam: Dict) -> tuple:
+    """
+    Validate an association against the exam and return (type, id).
+    
+    None means general. Only "question" associations carry an id: the question's
+    stable database id, which must be one of this exam attempt's questions.
+    """
+    if association is None:
+        return "general", None
+    assoc_type = association.get("type") or "general"
+    if assoc_type not in NOTE_ASSOCIATION_TYPES:
+        raise InvalidNoteError(
+            f"Association type must be one of: {', '.join(NOTE_ASSOCIATION_TYPES)}"
+        )
+    if assoc_type != "question":
+        if association.get("id") is not None:
+            raise InvalidNoteError(f"A '{assoc_type}' association takes no id")
+        return assoc_type, None
+    
+    raw_id = association.get("id")
+    try:
+        question_id = int(str(raw_id))
+    except (TypeError, ValueError):
+        raise InvalidNoteError("A question association needs the question's id")
+    if question_id not in exam["question_ids"]:
+        raise InvalidNoteError(f"Question {raw_id} is not part of this exam")
+    return "question", str(question_id)
+
+
+def _note_payload(row: Dict) -> Dict:
+    """Shape a stored note for the API."""
+    return {
+        "note_id": row["id"],
+        "assessment_attempt_id": row["exam_id"],
+        "content": row["content"],
+        "association": {"type": row["association_type"], "id": row["association_id"]},
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+    }
+
+
+def list_notes(exam_id: int, user_id: Optional[str] = None) -> Dict:
+    """
+    Notes for one exam attempt, oldest first.
+    
+    Used by: routers/exams.py GET /api/exams/{exam_id}/notes
+    """
+    _note_exam(exam_id, user_id)
+    return {"notes": [_note_payload(row) for row in db.get_exam_notes(exam_id)]}
+
+
+def create_note(exam_id: int, content: str, association: Optional[Dict] = None,
+                user_id: Optional[str] = None) -> Dict:
+    """
+    Save a new note on an exam attempt. The association is optional (general by default).
+    
+    Raises:
+        ValueError / ExamNotCompletedError: see _note_exam
+        InvalidNoteError: empty content or bad association
+    
+    Used by: routers/exams.py POST /api/exams/{exam_id}/notes
+    """
+    exam = _note_exam(exam_id, user_id)
+    text = _clean_content(content)
+    assoc_type, assoc_id = _clean_association(association, exam)
+    return _note_payload(db.create_exam_note(exam_id, text, assoc_type, assoc_id))
+
+
+def update_note(exam_id: int, note_id: str, changes: Dict, user_id: Optional[str] = None) -> Dict:
+    """
+    Change a note's content and/or association. Keys absent from `changes` keep
+    their current value; {"association": None} or {"type": "general"} removes it.
+    
+    Raises:
+        NoteNotFoundError: no such note on this exam
+        InvalidNoteError: nothing to change, empty content, or bad association
+    
+    Used by: routers/exams.py PATCH /api/exams/{exam_id}/notes/{note_id}
+    """
+    exam = _note_exam(exam_id, user_id)
+    if "content" not in changes and "association" not in changes:
+        raise InvalidNoteError("Provide content and/or association to update")
+    current = db.get_exam_note(exam_id, note_id)
+    if not current:
+        raise NoteNotFoundError(f"Note {note_id} not found")
+    
+    text = _clean_content(changes["content"]) if "content" in changes else current["content"]
+    if "association" in changes:
+        assoc_type, assoc_id = _clean_association(changes["association"], exam)
+    else:
+        assoc_type, assoc_id = current["association_type"], current["association_id"]
+    
+    updated = db.update_exam_note(exam_id, note_id, text, assoc_type, assoc_id)
+    if not updated:
+        raise NoteNotFoundError(f"Note {note_id} not found")
+    return _note_payload(updated)
+
+
+def delete_note(exam_id: int, note_id: str, user_id: Optional[str] = None) -> None:
+    """
+    Delete a note from an exam attempt.
+    
+    Used by: routers/exams.py DELETE /api/exams/{exam_id}/notes/{note_id}
+    """
+    _note_exam(exam_id, user_id)
+    if not db.delete_exam_note(exam_id, note_id):
+        raise NoteNotFoundError(f"Note {note_id} not found")

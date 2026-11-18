@@ -103,6 +103,9 @@ function init() {
     // Keyboard shortcut: Enter to confirm confidence / prediction
     document.addEventListener('keydown', handleKeyboardShortcut);
     
+    // Assessment notes on the results page
+    setupNotes();
+    
     // Check authentication status on page load
     checkAuthStatus();
     
@@ -1282,6 +1285,9 @@ function renderResults(data) {
         MathJax.typesetPromise([resultsDetails])
             .catch((err) => console.error('MathJax rendering error:', err));
     }
+    
+    // Notes are independent of the results above: a failure here never blocks them
+    loadNotesForResults(data);
 }
 
 
@@ -2263,4 +2269,464 @@ if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', init);
 } else {
     init();
+}
+
+
+// ============================================================================
+// Assessment Notes (results page)
+// ============================================================================
+//
+// Free-form notes on one exam attempt, each optionally "related to" one result:
+// the attempt in general, overall accuracy, confidence & calibration, or a
+// single question (by its stable question id). Stored server-side per attempt.
+
+const NOTE_FIXED_ASSOCIATIONS = [
+    { value: 'general', label: 'General Assessment' },
+    { value: 'accuracy', label: 'Overall Accuracy' },
+    { value: 'calibration', label: 'Confidence & Calibration' }
+];
+
+const notesState = {
+    examId: null,          // Attempt whose notes are shown
+    notes: [],             // Saved notes for that attempt
+    questionOptions: [],   // [{value: 'question:<id>', label, short}] in results order
+    drafts: {},            // examId -> {content, association}: unsaved new-note text
+    editing: null,         // {noteId, content, association} while a note is being edited
+    confirmingDelete: null, // noteId awaiting delete confirmation
+    busy: false            // A save/update/delete request is in flight
+};
+
+
+/** Encode an API association as a <select> value, and back. */
+function associationToValue(association) {
+    if (!association || !association.type) return 'general';
+    return association.type === 'question' ? `question:${association.id}` : association.type;
+}
+
+function valueToAssociation(value) {
+    if (value && value.startsWith('question:')) {
+        return { type: 'question', id: value.slice('question:'.length) };
+    }
+    return { type: value || 'general', id: null };
+}
+
+
+/** Label shown on a saved note's chip. */
+function associationLabel(association) {
+    const value = associationToValue(association);
+    const fixed = NOTE_FIXED_ASSOCIATIONS.find(o => o.value === value);
+    if (fixed) return fixed.label;
+    const question = notesState.questionOptions.find(o => o.value === value);
+    return question ? question.short : 'Question';
+}
+
+
+/** Plain-text, shortened description of a question for the selector. */
+function shortQuestionDescription(result) {
+    if (result.review && result.review.title) return result.review.title;
+    const div = document.createElement('div');
+    div.innerHTML = result.question_text || '';
+    const text = (div.textContent || '').replace(/\s+/g, ' ').trim();
+    return text.length > 60 ? `${text.slice(0, 57).trimEnd()}…` : text;
+}
+
+
+/** Fill a <select> with the association options and pick `selected`. */
+function fillAssociationSelect(select, selected) {
+    select.innerHTML = '';
+    NOTE_FIXED_ASSOCIATIONS.forEach(o => select.add(new Option(o.label, o.value)));
+    if (notesState.questionOptions.length) {
+        const group = document.createElement('optgroup');
+        group.label = 'Individual Questions';
+        notesState.questionOptions.forEach(o => group.appendChild(new Option(o.label, o.value)));
+        select.appendChild(group);
+    }
+    select.value = selected;
+    if (select.value !== selected) select.value = 'general';
+}
+
+
+/**
+ * Call a notes endpoint. Returns parsed JSON (or null for 204); throws an Error
+ * carrying the API's message on failure.
+ */
+async function notesRequest(path, options = {}) {
+    const response = await fetch(`${API_BASE}/exams/${notesState.examId}/notes${path}`, {
+        credentials: 'include',
+        ...options,
+        headers: { 'Content-Type': 'application/json', ...(options.headers || {}) }
+    });
+    if (!response.ok) {
+        let message = `Request failed (${response.status})`;
+        try {
+            const body = await response.json();
+            if (typeof body.detail === 'string') message = body.detail;
+        } catch (_) { /* non-JSON error body */ }
+        throw new Error(message);
+    }
+    return response.status === 204 ? null : response.json();
+}
+
+
+/** Show a brief confirmation (or error) under the note form. */
+let noteStatusTimer = null;
+function setNoteStatus(message, isError = false) {
+    const status = document.getElementById('note-status');
+    status.textContent = message;
+    status.classList.toggle('is-error', isError);
+    clearTimeout(noteStatusTimer);
+    if (message && !isError) {
+        noteStatusTimer = setTimeout(() => { status.textContent = ''; }, 4000);
+    }
+}
+
+
+/** Enable "Add Note" only when there is non-whitespace text and nothing is saving. */
+function updateAddNoteButton() {
+    const text = document.getElementById('note-content').value;
+    document.getElementById('add-note-btn').disabled = notesState.busy || !text.trim();
+}
+
+
+/** Remember the unsaved new note for the current attempt. */
+function saveNoteDraft() {
+    if (notesState.examId == null) return;
+    notesState.drafts[notesState.examId] = {
+        content: document.getElementById('note-content').value,
+        association: document.getElementById('note-association').value
+    };
+}
+
+
+/** Wire up the static note form. Called once from init(). */
+function setupNotes() {
+    const form = document.getElementById('note-form');
+    const textarea = document.getElementById('note-content');
+    const select = document.getElementById('note-association');
+    
+    textarea.addEventListener('input', () => { saveNoteDraft(); updateAddNoteButton(); });
+    select.addEventListener('change', saveNoteDraft);
+    textarea.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+            e.preventDefault();
+            form.requestSubmit();
+        }
+    });
+    form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        addNote();
+    });
+    
+    // Opening an empty notebook goes straight to the writing box
+    document.getElementById('notes-dropdown').addEventListener('toggle', (e) => {
+        if (e.target.open && notesState.notes.length === 0 && !textarea.value) textarea.focus();
+    });
+    
+    // Saved-note buttons and edit fields (event delegation: the list is re-rendered)
+    const list = document.getElementById('notes-list');
+    list.addEventListener('click', handleNoteListClick);
+    list.addEventListener('input', (e) => {
+        if (!notesState.editing) return;
+        if (e.target.matches('.note-edit-text')) {
+            notesState.editing.content = e.target.value;
+            const saveBtn = list.querySelector('[data-action="save-edit"]');
+            if (saveBtn) saveBtn.disabled = notesState.busy || !e.target.value.trim();
+        }
+    });
+    list.addEventListener('change', (e) => {
+        if (notesState.editing && e.target.matches('.note-edit-select')) {
+            notesState.editing.association = e.target.value;
+        }
+    });
+    list.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && (notesState.editing || notesState.confirmingDelete)) {
+            e.preventDefault();
+            const noteId = notesState.editing ? notesState.editing.noteId : notesState.confirmingDelete;
+            notesState.editing = null;
+            notesState.confirmingDelete = null;
+            renderNotesList(`[data-action="edit"][data-note-id="${noteId}"]`);
+        } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && e.target.matches('.note-edit-text')) {
+            e.preventDefault();
+            saveNoteEdit();
+        }
+    });
+}
+
+
+/**
+ * Prepare the notes section for the results just rendered and load its notes.
+ * Only completed attempts with an id get notes; otherwise the section stays hidden.
+ */
+async function loadNotesForResults(data) {
+    const section = document.getElementById('assessment-notes');
+    const examId = data && data.exam_id;
+    if (examId == null) {
+        section.hidden = true;
+        return;
+    }
+    
+    const sameAttempt = notesState.examId === examId;
+    notesState.examId = examId;
+    if (!sameAttempt) {
+        notesState.notes = [];
+        notesState.editing = null;
+        notesState.confirmingDelete = null;
+    }
+    
+    // Question options, numbered as on the results page
+    notesState.questionOptions = (data.results || []).map((result, index) => {
+        const description = shortQuestionDescription(result);
+        const number = `Question ${index + 1}`;
+        return {
+            value: `question:${result.question_id}`,
+            label: description ? `${number}: ${description}` : number,
+            short: `Q${index + 1}${description ? `: ${description}` : ''}`
+        };
+    });
+    
+    // Restore this attempt's unsaved draft, if any
+    const draft = notesState.drafts[examId] || { content: '', association: 'general' };
+    // Collapsed for a newly opened attempt, unless there's unsaved text to come back to
+    if (!sameAttempt) document.getElementById('notes-dropdown').open = Boolean(draft.content.trim());
+    document.getElementById('note-content').value = draft.content;
+    fillAssociationSelect(document.getElementById('note-association'), draft.association);
+    setNoteStatus('');
+    updateAddNoteButton();
+    section.hidden = false;
+    renderNotesList();
+    
+    try {
+        const body = await notesRequest('');
+        if (notesState.examId !== examId) return; // user moved to another attempt
+        notesState.notes = body.notes;
+        renderNotesList();
+    } catch (error) {
+        if (notesState.examId !== examId) return;
+        console.error('Error loading notes:', error);
+        setNoteStatus(`Couldn't load your saved notes: ${error.message}`, true);
+    }
+}
+
+
+/** Save the note in the editor as a new note. */
+async function addNote() {
+    const textarea = document.getElementById('note-content');
+    const select = document.getElementById('note-association');
+    const content = textarea.value.trim();
+    if (!content || notesState.busy) return;
+    
+    const examId = notesState.examId;
+    notesState.busy = true;
+    updateAddNoteButton();
+    try {
+        const note = await notesRequest('', {
+            method: 'POST',
+            body: JSON.stringify({ content, association: valueToAssociation(select.value) })
+        });
+        if (notesState.examId !== examId) return;
+        notesState.notes.push(note);
+        textarea.value = '';
+        select.value = 'general';
+        delete notesState.drafts[examId];
+        renderNotesList();
+        setNoteStatus('Note saved.');
+        textarea.focus();
+    } catch (error) {
+        console.error('Error saving note:', error);
+        setNoteStatus(`Note not saved: ${error.message}`, true);
+    } finally {
+        notesState.busy = false;
+        updateAddNoteButton();
+    }
+}
+
+
+/** Handle Edit / Save / Cancel / Delete buttons inside the notes list. */
+function handleNoteListClick(event) {
+    const button = event.target.closest('button[data-action]');
+    if (!button || notesState.busy) return;
+    const noteId = button.dataset.noteId;
+    
+    switch (button.dataset.action) {
+        case 'edit': {
+            const note = notesState.notes.find(n => n.note_id === noteId);
+            if (!note) return;
+            notesState.confirmingDelete = null;
+            notesState.editing = {
+                noteId,
+                content: note.content,
+                association: associationToValue(note.association)
+            };
+            renderNotesList('.note-edit-text');
+            break;
+        }
+        case 'cancel-edit':
+            notesState.editing = null;
+            renderNotesList(`[data-action="edit"][data-note-id="${noteId}"]`);
+            break;
+        case 'save-edit':
+            saveNoteEdit();
+            break;
+        case 'delete':
+            notesState.editing = null;
+            notesState.confirmingDelete = noteId;
+            // Focus "Keep note" so an accidental Enter doesn't delete
+            renderNotesList(`[data-action="cancel-delete"][data-note-id="${noteId}"]`);
+            break;
+        case 'cancel-delete':
+            notesState.confirmingDelete = null;
+            renderNotesList(`[data-action="delete"][data-note-id="${noteId}"]`);
+            break;
+        case 'confirm-delete':
+            deleteNote(noteId);
+            break;
+    }
+}
+
+
+/** Save the note being edited (text and association). */
+async function saveNoteEdit() {
+    const edit = notesState.editing;
+    if (!edit || notesState.busy) return;
+    const content = edit.content.trim();
+    if (!content) {
+        setNoteStatus("A note can't be empty. Delete it instead if you no longer need it.", true);
+        return;
+    }
+    
+    const examId = notesState.examId;
+    notesState.busy = true;
+    try {
+        const updated = await notesRequest(`/${encodeURIComponent(edit.noteId)}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ content, association: valueToAssociation(edit.association) })
+        });
+        if (notesState.examId !== examId) return;
+        notesState.notes = notesState.notes.map(n => (n.note_id === updated.note_id ? updated : n));
+        notesState.editing = null;
+        notesState.busy = false;
+        renderNotesList(`[data-action="edit"][data-note-id="${updated.note_id}"]`);
+        setNoteStatus('Note updated.');
+    } catch (error) {
+        console.error('Error updating note:', error);
+        setNoteStatus(`Note not updated: ${error.message}`, true);
+    } finally {
+        notesState.busy = false;
+    }
+}
+
+
+/** Delete a note after the inline confirmation. */
+async function deleteNote(noteId) {
+    const examId = notesState.examId;
+    notesState.busy = true;
+    try {
+        await notesRequest(`/${encodeURIComponent(noteId)}`, { method: 'DELETE' });
+        if (notesState.examId !== examId) return;
+        notesState.notes = notesState.notes.filter(n => n.note_id !== noteId);
+        notesState.confirmingDelete = null;
+        notesState.busy = false;
+        renderNotesList();
+        setNoteStatus('Note deleted.');
+        document.getElementById('note-content').focus();
+    } catch (error) {
+        console.error('Error deleting note:', error);
+        setNoteStatus(`Note not deleted: ${error.message}`, true);
+    } finally {
+        notesState.busy = false;
+    }
+}
+
+
+/** escapeHtml plus quotes, for values inside HTML attributes. */
+function escapeAttr(text) {
+    return escapeHtml(text).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+
+/** Format an ISO timestamp for a note's meta line. */
+function formatNoteTime(iso) {
+    const date = new Date(iso);
+    if (isNaN(date)) return '';
+    return date.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+}
+
+
+/**
+ * Render the saved notes. `focusSelector` (optional) is focused afterwards so
+ * keyboard users stay in place when the list is rebuilt.
+ */
+function renderNotesList(focusSelector) {
+    const list = document.getElementById('notes-list');
+    const count = notesState.notes.length;
+    document.getElementById('notes-count').textContent =
+        count ? `${count} note${count === 1 ? '' : 's'}` : 'No notes yet';
+    document.getElementById('notes-divider').hidden = count === 0;
+    const latest = notesState.notes[count - 1];
+    document.getElementById('notes-excerpt').textContent = latest
+        ? `“${latest.content.replace(/\s+/g, ' ')}”`
+        : 'Add a thought about these results…';
+    
+    // Newest first, like a notebook (the writing box sits above the list)
+    list.innerHTML = [...notesState.notes].reverse().map(note => {
+        const id = escapeAttr(note.note_id);
+        const chipClass = note.association && note.association.type === 'question'
+            ? 'note-chip note-chip--question' : 'note-chip';
+        const label = escapeHtml(associationLabel(note.association));
+        const labelAttr = escapeAttr(associationLabel(note.association));
+        const excerpt = escapeAttr(note.content.slice(0, 40));
+        const edited = note.updated_at && note.updated_at !== note.created_at;
+        const time = `${formatNoteTime(note.created_at)}${edited ? ' · edited' : ''}`;
+        const meta = `
+            <div class="note-meta">
+                <span class="${chipClass}" title="${labelAttr}"><span class="visually-hidden">Related to: </span>${label}</span>
+                <time class="note-time" datetime="${escapeAttr(note.created_at)}">${escapeHtml(time)}</time>
+            </div>`;
+        
+        if (notesState.editing && notesState.editing.noteId === note.note_id) {
+            return `
+                <li class="note-item">
+                    ${meta}
+                    <label for="note-edit-${id}" class="visually-hidden">Edit note</label>
+                    <textarea id="note-edit-${id}" class="note-textarea note-edit-text" rows="4" maxlength="5000">${escapeHtml(notesState.editing.content)}</textarea>
+                    <div class="note-edit-association">
+                        <label for="note-edit-assoc-${id}">Related to</label>
+                        <select id="note-edit-assoc-${id}" class="note-association-select note-edit-select"></select>
+                    </div>
+                    <div class="note-actions">
+                        <button type="button" class="btn btn-primary" data-action="save-edit" data-note-id="${id}"
+                            ${notesState.editing.content.trim() ? '' : 'disabled'}>Save</button>
+                        <button type="button" class="btn btn-secondary" data-action="cancel-edit" data-note-id="${id}">Cancel</button>
+                    </div>
+                </li>`;
+        }
+        
+        const actions = notesState.confirmingDelete === note.note_id
+            ? `<div class="note-confirm" role="group" aria-label="Confirm delete">
+                    <p>Delete this note? This can't be undone.</p>
+                    <button type="button" class="btn btn-danger" data-action="confirm-delete" data-note-id="${id}">Delete</button>
+                    <button type="button" class="btn btn-secondary" data-action="cancel-delete" data-note-id="${id}">Keep note</button>
+               </div>`
+            : `<div class="note-actions">
+                    <button type="button" class="btn btn-secondary" data-action="edit" data-note-id="${id}" aria-label="Edit note: ${excerpt}">Edit</button>
+                    <button type="button" class="btn btn-secondary" data-action="delete" data-note-id="${id}" aria-label="Delete note: ${excerpt}">Delete</button>
+               </div>`;
+        
+        return `
+            <li class="note-item">
+                ${meta}
+                <p class="note-content">${escapeHtml(note.content)}</p>
+                ${actions}
+            </li>`;
+    }).join('');
+    
+    if (notesState.editing) {
+        const select = list.querySelector('.note-edit-select');
+        if (select) fillAssociationSelect(select, notesState.editing.association);
+    }
+    
+    if (focusSelector) {
+        const target = list.querySelector(focusSelector);
+        if (target) target.focus();
+    }
 }

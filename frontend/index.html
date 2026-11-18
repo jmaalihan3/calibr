@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Calibr | Study Studio</title>
-    <link rel="stylesheet" href="/styles.css?v=study-studio-9">
+    <link rel="stylesheet" href="/styles.css?v=study-studio-12">
     <script>
         MathJax = {
             tex: {
@@ -321,6 +321,39 @@
                     <!-- Detailed results table will be inserted here -->
                 </div>
 
+                <!-- Optional free-form notes on this attempt (shown once results load) -->
+                <section id="assessment-notes" class="assessment-notes" aria-labelledby="notes-heading" hidden>
+                    <p class="reflect-label">Your reflections</p>
+                    <details id="notes-dropdown" class="notebook">
+                        <summary class="notebook-summary">
+                            <span class="notebook-pen" aria-hidden="true">✎</span>
+                            <h3 id="notes-heading">My Notes</h3>
+                            <span id="notes-count" class="notebook-count">No notes yet</span>
+                            <span class="notebook-chevron" aria-hidden="true">▾</span>
+                            <span id="notes-excerpt" class="notebook-excerpt">Add a thought about these results…</span>
+                        </summary>
+                        <div class="notebook-panel">
+                            <form id="note-form" class="note-form" novalidate>
+                                <label for="note-content" class="visually-hidden">New note</label>
+                                <textarea id="note-content" class="note-textarea" rows="4" maxlength="5000"
+                                    aria-describedby="note-shortcut-hint"
+                                    placeholder="What did you notice about your results? What concepts would you like to revisit?"></textarea>
+                                <div class="note-form-row">
+                                    <div class="note-association-field">
+                                        <label for="note-association">Related to</label>
+                                        <select id="note-association" class="note-association-select"></select>
+                                    </div>
+                                    <button type="submit" id="add-note-btn" class="btn btn-primary" disabled>Add Note</button>
+                                </div>
+                                <p id="note-shortcut-hint" class="note-hint">Tip: Ctrl+Enter (⌘+Enter on Mac) adds the note.</p>
+                            </form>
+                            <p id="note-status" class="note-status" role="status" aria-live="polite"></p>
+                            <hr id="notes-divider" class="notebook-divider" hidden>
+                            <ul id="notes-list" class="notes-list" aria-label="Saved notes, newest first"></ul>
+                        </div>
+                    </details>
+                </section>
+
                 <div id="results-actions">
                     <button id="new-exam-btn" class="btn btn-primary">Take Another Exam</button>
                     <button id="view-history-from-results-btn" class="btn btn-secondary" style="display: none; margin-left: 10px;">View Exam History</button>
@@ -340,6 +373,6 @@
     </aside>
     </div>
 
-    <script src="/app.js?v=study-studio-9"></script>
+    <script src="/app.js?v=study-studio-12"></script>
 </body>
 </html>

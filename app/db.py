@@ -25,7 +25,7 @@ import re
 from contextlib import contextmanager
 from typing import List, Dict, Optional
 import json
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 import uuid
 
 # Database configuration
@@ -441,7 +441,28 @@ def init_db():
             CREATE INDEX IF NOT EXISTS idx_exam_topic_predictions_exam_id
             ON exam_topic_predictions (exam_id)
         """)
-        
+
+        # Student-written notes on a completed exam's results. Each note belongs to
+        # one exam attempt and has at most one association: general, accuracy,
+        # calibration, or a question (association_id = questions.id as text).
+        # Timestamps are ISO-8601 UTC strings so both databases return them unchanged.
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS exam_notes (
+                id TEXT PRIMARY KEY,
+                exam_id INTEGER NOT NULL,
+                content TEXT NOT NULL,
+                association_type TEXT NOT NULL DEFAULT 'general',
+                association_id TEXT,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                FOREIGN KEY (exam_id) REFERENCES exams (id)
+            )
+        """)
+        cursor.execute("""
+            CREATE INDEX IF NOT EXISTS idx_exam_notes_exam_id
+            ON exam_notes (exam_id)
+        """)
+
         # Check if questions need to be loaded or reloaded
         cursor.execute("SELECT COUNT(*) as count FROM questions")
         count_result = cursor.fetchone()
@@ -471,6 +492,7 @@ def init_db():
                 # Clear old data (must delete in order due to foreign keys)
                 print("Clearing exam_answers...")
                 cursor.execute("DELETE FROM exam_answers")
+                cursor.execute("DELETE FROM exam_notes")
                 print("Clearing exams...")
                 cursor.execute("DELETE FROM exams")
                 print("Clearing questions...")
@@ -934,6 +956,139 @@ def update_exam_score(exam_id: int, score: int, predicted_score: int = None):
             f"completed_at = {placeholder} WHERE id = {placeholder}",
             (score, predicted_score, datetime.now().isoformat(), exam_id)
         )
+
+
+# ============================================================================
+# Assessment Notes
+# ============================================================================
+
+_NOTE_COLUMNS = "id, exam_id, content, association_type, association_id, created_at, updated_at"
+
+
+def get_exam_meta(exam_id: int) -> Optional[Dict]:
+    """
+    Lightweight exam lookup for ownership and validation checks.
+
+    Returns:
+        {"id", "user_id", "completed_at", "question_ids": [int, ...]} or None if not found
+
+    Used by: services.py note functions
+    """
+    with get_db() as conn:
+        cursor = conn.cursor()
+        placeholder = "%s" if DATABASE_URL else "?"
+        cursor.execute(
+            f"SELECT id, user_id, completed_at, question_ids FROM exams WHERE id = {placeholder}",
+            (exam_id,)
+        )
+        row = cursor.fetchone()
+        if not row:
+            return None
+        question_ids = row["question_ids"]
+        if isinstance(question_ids, str):
+            question_ids = json.loads(question_ids)
+        return {
+            "id": row["id"],
+            "user_id": str(row["user_id"]) if row["user_id"] is not None else None,
+            "completed_at": row["completed_at"],
+            "question_ids": question_ids,
+        }
+
+
+def _note_row_to_dict(row) -> Dict:
+    return {key: row[key] for key in
+            ("id", "exam_id", "content", "association_type", "association_id", "created_at", "updated_at")}
+
+
+def _utc_now() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+
+
+def create_exam_note(exam_id: int, content: str, association_type: str,
+                     association_id: Optional[str]) -> Dict:
+    """
+    Insert a note for an exam attempt and return the stored row.
+
+    Used by: services.py create_note()
+    """
+    note_id = uuid.uuid4().hex
+    now = _utc_now()
+    with get_db() as conn:
+        cursor = conn.cursor()
+        placeholder = "%s" if DATABASE_URL else "?"
+        cursor.execute(
+            f"INSERT INTO exam_notes ({_NOTE_COLUMNS}) VALUES ({', '.join([placeholder] * 7)})",
+            (note_id, exam_id, content, association_type, association_id, now, now)
+        )
+    return {
+        "id": note_id, "exam_id": exam_id, "content": content,
+        "association_type": association_type, "association_id": association_id,
+        "created_at": now, "updated_at": now,
+    }
+
+
+def get_exam_notes(exam_id: int) -> List[Dict]:
+    """
+    All notes for an exam attempt, oldest first.
+
+    Used by: services.py list_notes()
+    """
+    with get_db() as conn:
+        cursor = conn.cursor()
+        placeholder = "%s" if DATABASE_URL else "?"
+        cursor.execute(
+            f"SELECT {_NOTE_COLUMNS} FROM exam_notes WHERE exam_id = {placeholder} "
+            f"ORDER BY created_at, id",
+            (exam_id,)
+        )
+        return [_note_row_to_dict(row) for row in cursor.fetchall()]
+
+
+def get_exam_note(exam_id: int, note_id: str) -> Optional[Dict]:
+    """One note, only if it belongs to the given exam attempt."""
+    with get_db() as conn:
+        cursor = conn.cursor()
+        placeholder = "%s" if DATABASE_URL else "?"
+        cursor.execute(
+            f"SELECT {_NOTE_COLUMNS} FROM exam_notes WHERE id = {placeholder} AND exam_id = {placeholder}",
+            (note_id, exam_id)
+        )
+        row = cursor.fetchone()
+        return _note_row_to_dict(row) if row else None
+
+
+def update_exam_note(exam_id: int, note_id: str, content: str, association_type: str,
+                     association_id: Optional[str]) -> Optional[Dict]:
+    """
+    Replace a note's content and association. Returns the updated row, or None if
+    the note doesn't exist for this exam.
+
+    Used by: services.py update_note()
+    """
+    with get_db() as conn:
+        cursor = conn.cursor()
+        placeholder = "%s" if DATABASE_URL else "?"
+        cursor.execute(
+            f"UPDATE exam_notes SET content = {placeholder}, association_type = {placeholder}, "
+            f"association_id = {placeholder}, updated_at = {placeholder} "
+            f"WHERE id = {placeholder} AND exam_id = {placeholder}",
+            (content, association_type, association_id, _utc_now(), note_id, exam_id)
+        )
+        if cursor.rowcount == 0:
+            return None
+    return get_exam_note(exam_id, note_id)
+
+
+def delete_exam_note(exam_id: int, note_id: str) -> bool:
+    """Delete a note. Returns False if it doesn't exist for this exam."""
+    with get_db() as conn:
+        cursor = conn.cursor()
+        placeholder = "%s" if DATABASE_URL else "?"
+        cursor.execute(
+            f"DELETE FROM exam_notes WHERE id = {placeholder} AND exam_id = {placeholder}",
+            (note_id, exam_id)
+        )
+        return cursor.rowcount > 0
 
 
 # ============================================================================

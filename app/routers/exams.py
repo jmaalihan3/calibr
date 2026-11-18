@@ -9,16 +9,20 @@ REST API for exam operations:
 - GET /api/exams/{exam_id}/results: Retrieve results
 - GET /api/exams/history: Get user's exam history (authenticated)
 - GET /api/exams/statistics: Get user's statistics (authenticated)
+- GET/POST /api/exams/{exam_id}/notes: List / add notes on a completed exam
+- PATCH/DELETE /api/exams/{exam_id}/notes/{note_id}: Edit / delete a note
 
 Design: Thin controller layer, delegates to services.py
 """
 
-from fastapi import APIRouter, HTTPException, Depends
+from fastapi import APIRouter, HTTPException, Depends, Response
 from pydantic import BaseModel, Field
-from typing import Annotated, Dict, List, Optional
+from typing import Annotated, Dict, List, Literal, Optional, Union
 from app import services
 from app.services import (
     ExamAlreadyCompletedError,
+    ExamNotCompletedError,
+    InvalidNoteError,
     InvalidPredictionError,
     InvalidTopicPredictionError,
     InvalidTopicsError,
@@ -413,3 +417,119 @@ async def get_exam_trends(user: Dict = Depends(get_current_user)):
         return result
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to retrieve exam trends: {str(e)}")
+
+
+# ============================================================================
+# Assessment Notes
+# ============================================================================
+
+class NoteAssociation(BaseModel):
+    """
+    What a note is about. At most one per note.
+    
+    Fields:
+        type: "general" (default), "accuracy", "calibration", or "question"
+        id: For "question", the question's id from the results payload; null otherwise
+    """
+    type: Literal["general", "accuracy", "calibration", "question"] = "general"
+    id: Optional[Union[int, str]] = None
+
+
+class CreateNoteRequest(BaseModel):
+    """
+    Request model for adding a note.
+    
+    Example: {"content": "I mixed up independent and mutually exclusive events.",
+              "association": {"type": "question", "id": "42"}}
+    """
+    content: str = Field(..., max_length=services.MAX_NOTE_LENGTH)
+    association: Optional[NoteAssociation] = None
+
+
+class UpdateNoteRequest(BaseModel):
+    """
+    Request model for editing a note. Send only the fields to change;
+    association null (or {"type": "general"}) removes the association.
+    """
+    content: Optional[str] = Field(None, max_length=services.MAX_NOTE_LENGTH)
+    association: Optional[NoteAssociation] = None
+
+
+def _user_id(user: Optional[Dict]) -> Optional[str]:
+    return user["id"] if user else None
+
+
+def _note_errors(action: str, fn):
+    """Run a note service call, mapping its errors to HTTP status codes."""
+    try:
+        return fn()
+    except InvalidNoteError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except ExamNotCompletedError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    except ValueError as e:  # exam or note not found (NoteNotFoundError is a ValueError)
+        raise HTTPException(status_code=404, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to {action}: {str(e)}")
+
+
+@router.get("/{exam_id}/notes")
+async def list_notes(exam_id: int, user: Optional[Dict] = Depends(get_current_user_optional)):
+    """
+    List the notes saved on a completed exam attempt, oldest first.
+    
+    Authentication: Optional. An exam linked to a user is only visible to that
+    user (others get 404); anonymous exams are open to anyone with the id, like
+    GET /api/exams/{exam_id}/results.
+    
+    Response:
+        {"notes": [{"note_id", "assessment_attempt_id", "content",
+                    "association": {"type", "id"}, "created_at", "updated_at"}, ...]}
+    
+    Status codes: 200, 404 (exam not found), 409 (exam not submitted)
+    """
+    return _note_errors("load notes", lambda: services.list_notes(exam_id, _user_id(user)))
+
+
+@router.post("/{exam_id}/notes", status_code=201)
+async def create_note(exam_id: int, request: CreateNoteRequest,
+                      user: Optional[Dict] = Depends(get_current_user_optional)):
+    """
+    Add a note to a completed exam attempt. The association is optional.
+    
+    Status codes: 201, 400 (empty note / question not in this exam),
+                  404, 409 (exam not submitted), 422 (malformed body)
+    """
+    association = request.association.model_dump() if request.association else None
+    return _note_errors("save note", lambda: services.create_note(
+        exam_id, request.content, association, _user_id(user)))
+
+
+@router.patch("/{exam_id}/notes/{note_id}")
+async def update_note(exam_id: int, note_id: str, request: UpdateNoteRequest,
+                      user: Optional[Dict] = Depends(get_current_user_optional)):
+    """
+    Edit a note's text and/or association.
+    
+    Status codes: 200, 400 (nothing to change / empty note / bad association),
+                  404 (exam or note not found), 409, 422
+    """
+    changes = {}
+    if "content" in request.model_fields_set:
+        changes["content"] = request.content
+    if "association" in request.model_fields_set:
+        changes["association"] = request.association.model_dump() if request.association else None
+    return _note_errors("update note", lambda: services.update_note(
+        exam_id, note_id, changes, _user_id(user)))
+
+
+@router.delete("/{exam_id}/notes/{note_id}", status_code=204)
+async def delete_note(exam_id: int, note_id: str,
+                      user: Optional[Dict] = Depends(get_current_user_optional)):
+    """
+    Delete a note.
+    
+    Status codes: 204, 404 (exam or note not found), 409
+    """
+    _note_errors("delete note", lambda: services.delete_note(exam_id, note_id, _user_id(user)))
+    return Response(status_code=204)
