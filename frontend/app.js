@@ -36,7 +36,27 @@ const API_BASE = '/api';
  * Initialize application on page load.
  * Sets up event listeners for buttons and checks authentication status.
  */
+/**
+ * Sidebar Light / Dark / Auto switch. The theme itself is applied by the
+ * inline script in index.html (window.calibrTheme) so it is set before first paint.
+ */
+function setupThemeSwitch() {
+    const buttons = document.querySelectorAll('[data-theme-choice]');
+    if (!window.calibrTheme || buttons.length === 0) return;
+    const sync = () => {
+        const pref = window.calibrTheme.get();
+        buttons.forEach(btn => btn.setAttribute('aria-pressed', String(btn.dataset.themeChoice === pref)));
+    };
+    buttons.forEach(btn => btn.addEventListener('click', () => {
+        window.calibrTheme.set(btn.dataset.themeChoice);
+        sync();
+    }));
+    sync();
+}
+
 function init() {
+    setupThemeSwitch();
+
     // Authentication: Login form
     document.getElementById('login-form').addEventListener('submit', handleLogin);
     document.getElementById('show-register').addEventListener('click', (e) => {
@@ -1463,7 +1483,7 @@ async function loadStatistics() {
             
             if (stats.total_exams === 0) {
                 summaryDiv.innerHTML = `
-                    <div style="grid-column: 1 / -1; text-align: center; color: #58665b;">
+                    <div style="grid-column: 1 / -1; text-align: center; color: var(--studio-muted);">
                         No completed exams yet. Take an exam to see your statistics!
                     </div>
                 `;
@@ -1488,11 +1508,11 @@ async function loadStatistics() {
                 `;
             }
         } else {
-            summaryDiv.innerHTML = '<div style="color: #a52b2b;">Failed to load statistics</div>';
+            summaryDiv.innerHTML = '<div style="color: var(--studio-bad);">Failed to load statistics</div>';
         }
     } catch (error) {
         console.error('Error loading statistics:', error);
-        summaryDiv.innerHTML = '<div style="color: #a52b2b;">Error loading statistics</div>';
+        summaryDiv.innerHTML = '<div style="color: var(--studio-bad);">Error loading statistics</div>';
     }
 }
 
@@ -1522,11 +1542,11 @@ async function loadExamHistory() {
                 historyList.innerHTML = data.exams.map(exam => renderHistoryItem(exam)).join('');
             }
         } else {
-            historyList.innerHTML = '<div style="color: #a52b2b;">Failed to load exam history</div>';
+            historyList.innerHTML = '<div style="color: var(--studio-bad);">Failed to load exam history</div>';
         }
     } catch (error) {
         console.error('Error loading exam history:', error);
-        historyList.innerHTML = '<div style="color: #a52b2b;">Error loading exam history</div>';
+        historyList.innerHTML = '<div style="color: var(--studio-bad);">Error loading exam history</div>';
     }
 }
 
@@ -1595,6 +1615,37 @@ async function viewExamResults(examId) {
  * Load and display performance history charts.
  */
 let performanceChart = null;
+let lastTrends = null; // kept so charts can be redrawn in the new theme's colors
+
+/** Chart colors, read from the active theme's CSS tokens. */
+function chartColors() {
+    const css = getComputedStyle(document.documentElement);
+    const v = (name) => css.getPropertyValue(name).trim();
+    return {
+        ink: v('--studio-ink'),
+        muted: v('--studio-muted'),
+        grid: v('--studio-line-strong'),
+        good: v('--studio-good'),
+        accent: v('--studio-forest'),
+        amber: v('--studio-amber'),
+        purple: v('--studio-chart-purple')
+    };
+}
+
+/** '#rrggbb' or '#rgb' plus alpha -> 'rgba(...)' for translucent chart fills. */
+function withAlpha(hex, alpha) {
+    let h = hex.replace('#', '');
+    if (h.length === 3) h = h.split('').map(ch => ch + ch).join('');
+    const n = parseInt(h, 16);
+    return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
+}
+
+document.addEventListener('calibr:themechange', () => {
+    if (lastTrends && performanceChart) {
+        renderPerformanceChart(lastTrends);
+        renderCalibrationChart(lastTrends);
+    }
+});
 
 async function loadPerformanceCharts() {
     const chartSection = document.getElementById('performance-history');
@@ -1608,6 +1659,7 @@ async function loadPerformanceCharts() {
             const data = await response.json();
             const trends = data.trends;
             
+            lastTrends = trends && trends.length >= 2 ? trends : null;
             if (trends && trends.length >= 2) {
                 // Show chart section
                 chartSection.style.display = 'block';
@@ -1667,6 +1719,7 @@ function setupChartToggle() {
 function renderPerformanceChart(trends) {
     const canvas = document.getElementById('performance-chart');
     const ctx = canvas.getContext('2d');
+    const c = chartColors();
     
     // Destroy existing chart if it exists
     if (performanceChart) {
@@ -1689,7 +1742,7 @@ function renderPerformanceChart(trends) {
                 {
                     label: 'Answer Accuracy (%)',
                     data: accuracy,
-                    borderColor: '#236443',
+                    borderColor: c.good,
                     backgroundColor: 'rgba(40, 167, 69, 0.1)',
                     borderWidth: 2,
                     tension: 0.3,
@@ -1698,7 +1751,7 @@ function renderPerformanceChart(trends) {
                 {
                     label: 'Average Confidence (%)',
                     data: confidence,
-                    borderColor: '#174d3c',
+                    borderColor: c.accent,
                     backgroundColor: 'rgba(74, 158, 255, 0.1)',
                     borderWidth: 2,
                     tension: 0.3,
@@ -1708,7 +1761,7 @@ function renderPerformanceChart(trends) {
                 ...(hasPredictions ? [{
                     label: 'Predicted Score (%)',
                     data: predicted,
-                    borderColor: '#895219',
+                    borderColor: c.amber,
                     backgroundColor: 'transparent',
                     borderWidth: 2,
                     borderDash: [6, 4],
@@ -1726,7 +1779,7 @@ function renderPerformanceChart(trends) {
                     display: true,
                     position: 'top',
                     labels: {
-                        color: '#24312d',
+                        color: c.ink,
                         padding: 15,
                         font: {
                             size: 12
@@ -1736,7 +1789,7 @@ function renderPerformanceChart(trends) {
                 title: {
                     display: true,
                     text: 'Performance Over Time',
-                    color: '#24312d',
+                    color: c.ink,
                     font: {
                         size: 16,
                         weight: 'bold'
@@ -1749,7 +1802,7 @@ function renderPerformanceChart(trends) {
                     backgroundColor: 'rgba(0, 0, 0, 0.8)',
                     titleColor: '#fff',
                     bodyColor: '#fff',
-                    borderColor: '#b7bdb0',
+                    borderColor: c.grid,
                     borderWidth: 1,
                     padding: 12,
                     displayColors: true
@@ -1758,20 +1811,20 @@ function renderPerformanceChart(trends) {
             scales: {
                 x: {
                     grid: {
-                        color: '#b7bdb0'
+                        color: c.grid
                     },
                     ticks: {
-                        color: '#526055'
+                        color: c.muted
                     }
                 },
                 y: {
                     min: 0,
                     max: 100,
                     grid: {
-                        color: '#b7bdb0'
+                        color: c.grid
                     },
                     ticks: {
-                        color: '#526055',
+                        color: c.muted,
                         callback: function(value) {
                             return value + '%';
                         }
@@ -1779,7 +1832,7 @@ function renderPerformanceChart(trends) {
                     title: {
                         display: true,
                         text: 'Percentage (%)',
-                        color: '#526055'
+                        color: c.muted
                     }
                 }
             }
@@ -1795,6 +1848,7 @@ function renderPerformanceChart(trends) {
 const CALIBRATION_Y_AXIS_WIDTH = 56; // fixed so both charts' x positions line up
 
 function calibrationChartOptions({ title, subtitle, showXLabels, yScale }) {
+    const c = chartColors();
     return {
         responsive: true,
         maintainAspectRatio: false,
@@ -1808,7 +1862,7 @@ function calibrationChartOptions({ title, subtitle, showXLabels, yScale }) {
                 display: true,
                 text: title,
                 align: 'start',
-                color: '#24312d',
+                color: c.ink,
                 font: { size: 14, weight: 'bold' },
                 padding: { bottom: subtitle ? 2 : 10 }
             },
@@ -1816,7 +1870,7 @@ function calibrationChartOptions({ title, subtitle, showXLabels, yScale }) {
                 display: Boolean(subtitle),
                 text: subtitle || '',
                 align: 'start',
-                color: '#526055',
+                color: c.muted,
                 font: { size: 12 },
                 padding: { bottom: 10 }
             },
@@ -1824,7 +1878,7 @@ function calibrationChartOptions({ title, subtitle, showXLabels, yScale }) {
                 backgroundColor: 'rgba(0, 0, 0, 0.8)',
                 titleColor: '#fff',
                 bodyColor: '#fff',
-                borderColor: '#b7bdb0',
+                borderColor: c.grid,
                 borderWidth: 1,
                 padding: 12,
                 displayColors: false,
@@ -1838,11 +1892,11 @@ function calibrationChartOptions({ title, subtitle, showXLabels, yScale }) {
         },
         scales: {
             x: {
-                grid: { color: '#b7bdb0' },
+                grid: { color: c.grid },
                 // Labels are always laid out (so both charts reserve the same
                 // edge padding and line up), but hidden on the upper chart.
                 ticks: {
-                    color: showXLabels ? '#526055' : 'transparent'
+                    color: showXLabels ? c.muted : 'transparent'
                 },
                 afterFit: showXLabels ? undefined : (scale) => { scale.height = 6; }
             },
@@ -1865,6 +1919,7 @@ let biasChart = null;
 function renderCalibrationChart(trends) {
     if (brierChart) brierChart.destroy();
     if (biasChart) biasChart.destroy();
+    const c = chartColors();
 
     const labels = trends.map(t => `Exam ${t.exam_number}`);
     const brierScores = trends.map(t => t.brier_score);
@@ -1878,8 +1933,8 @@ function renderCalibrationChart(trends) {
             datasets: [{
                 label: 'Brier Score',
                 data: brierScores,
-                borderColor: '#895219',
-                backgroundColor: 'rgba(137, 82, 25, 0.12)',
+                borderColor: c.amber,
+                backgroundColor: withAlpha(c.amber, 0.12),
                 borderWidth: 2,
                 tension: 0.3,
                 fill: 'origin'
@@ -1893,8 +1948,8 @@ function renderCalibrationChart(trends) {
                 min: 0,
                 suggestedMax: 0.5,
                 max: 1,
-                grid: { color: '#b7bdb0' },
-                ticks: { color: '#895219', callback: (value) => value.toFixed(2) }
+                grid: { color: c.grid },
+                ticks: { color: c.amber, callback: (value) => value.toFixed(2) }
             }
         })
     });
@@ -1911,13 +1966,13 @@ function renderCalibrationChart(trends) {
             datasets: [{
                 label: 'Calibration Bias',
                 data: biasScores,
-                borderColor: '#754b86',
+                borderColor: c.purple,
                 borderWidth: 2,
                 tension: 0.3,
                 fill: {
                     target: 'origin',
-                    above: 'rgba(137, 82, 25, 0.15)',  // overconfident
-                    below: 'rgba(23, 77, 60, 0.15)'    // underconfident
+                    above: withAlpha(c.amber, 0.15),  // overconfident
+                    below: withAlpha(c.accent, 0.15)    // underconfident
                 }
             }]
         },
@@ -1930,11 +1985,11 @@ function renderCalibrationChart(trends) {
                 max: biasLimit,
                 grid: {
                     // Emphasize the "well calibrated" zero line
-                    color: (ctx) => ctx.tick.value === 0 ? '#24312d' : '#b7bdb0',
+                    color: (ctx) => ctx.tick.value === 0 ? c.ink : c.grid,
                     lineWidth: (ctx) => ctx.tick.value === 0 ? 1.5 : 1
                 },
                 ticks: {
-                    color: '#754b86',
+                    color: c.purple,
                     stepSize: biasLimit / 2,
                     callback: (value) => (value > 0 ? '+' : '') + value.toFixed(2)
                 }

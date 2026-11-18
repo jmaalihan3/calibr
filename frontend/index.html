@@ -4,7 +4,36 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Calibr | Study Studio</title>
-    <link rel="stylesheet" href="/styles.css?v=study-studio-16">
+    <script>
+        // Apply the color theme before first paint (no light flash in dark mode).
+        // Saved choice: 'light' | 'dark'; anything else follows the OS setting.
+        (function () {
+            var KEY = 'calibr-theme';
+            var media = window.matchMedia('(prefers-color-scheme: dark)');
+            var chosen = null; // in-memory fallback when storage is blocked
+            function read() { try { return localStorage.getItem(KEY) || chosen; } catch (e) { return chosen; } }
+            function apply() {
+                var pref = read();
+                var dark = pref === 'dark' || (pref !== 'light' && media.matches);
+                document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+                document.dispatchEvent(new CustomEvent('calibr:themechange'));
+            }
+            window.calibrTheme = {
+                get: function () { var p = read(); return p === 'light' || p === 'dark' ? p : 'auto'; },
+                set: function (pref) {
+                    chosen = pref === 'light' || pref === 'dark' ? pref : null;
+                    try {
+                        if (pref === 'light' || pref === 'dark') localStorage.setItem(KEY, pref);
+                        else localStorage.removeItem(KEY);
+                    } catch (e) { /* storage blocked: still switch for this page view */ }
+                    apply();
+                }
+            };
+            media.addEventListener('change', apply);
+            apply();
+        })();
+    </script>
+    <link rel="stylesheet" href="/styles.css?v=study-studio-17">
     <script>
         MathJax = {
             tex: {
@@ -34,6 +63,11 @@
             </div>
         </nav>
         <p class="studio-note">Make room for what<br>you’re learning.</p>
+        <div class="theme-switch" role="group" aria-label="Color theme">
+            <button type="button" data-theme-choice="light" aria-pressed="false">Light</button>
+            <button type="button" data-theme-choice="dark" aria-pressed="false">Dark</button>
+            <button type="button" data-theme-choice="auto" aria-pressed="false">Auto</button>
+        </div>
     </aside>
     <main class="container" id="main-content">
         <header>
@@ -120,7 +154,7 @@
                 
                 <div style="margin: 20px 0;">
                     <label for="num-questions" style="display: block; margin-bottom: 8px; font-weight: 500;">Number of questions:</label>
-                    <select id="num-questions" style="padding: 8px 12px; font-size: 1rem; border: 1px solid #b7bdb0; border-radius: 4px; background: #fffdf8; color: #24312d; cursor: pointer;">
+                    <select id="num-questions" style="padding: 8px 12px; font-size: 1rem; border: 1px solid var(--studio-line-strong); border-radius: 4px; background: var(--studio-surface); color: var(--studio-ink); cursor: pointer;">
                         <option value="1">1 question</option>
                         <option value="2">2 questions</option>
                         <option value="3">3 questions</option>
@@ -382,6 +416,6 @@
     </aside>
     </div>
 
-    <script src="/app.js?v=study-studio-16"></script>
+    <script src="/app.js?v=study-studio-17"></script>
 </body>
 </html>
