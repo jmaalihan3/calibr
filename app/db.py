@@ -444,7 +444,8 @@ def init_db():
 
         # Student-written notes on a completed exam's results. Each note belongs to
         # one exam attempt and has at most one association: general, accuracy,
-        # calibration, or a question (association_id = questions.id as text).
+        # calibration, a topic (association_id = the unit), or a question
+        # (association_id = questions.id as text).
         # Timestamps are ISO-8601 UTC strings so both databases return them unchanged.
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS exam_notes (
@@ -970,7 +971,9 @@ def get_exam_meta(exam_id: int) -> Optional[Dict]:
     Lightweight exam lookup for ownership and validation checks.
 
     Returns:
-        {"id", "user_id", "completed_at", "question_ids": [int, ...]} or None if not found
+        {"id", "user_id", "completed_at", "question_ids": [int, ...],
+         "units": {unit, ...}} or None if not found. "units" holds the non-empty
+        units (topics) of the exam's questions.
 
     Used by: services.py note functions
     """
@@ -987,11 +990,19 @@ def get_exam_meta(exam_id: int) -> Optional[Dict]:
         question_ids = row["question_ids"]
         if isinstance(question_ids, str):
             question_ids = json.loads(question_ids)
+        units = set()
+        if question_ids:
+            cursor.execute(
+                f"SELECT DISTINCT unit FROM questions WHERE id IN ({', '.join([placeholder] * len(question_ids))})",
+                tuple(question_ids)
+            )
+            units = {str(r["unit"]) for r in cursor.fetchall() if r["unit"] not in (None, "")}
         return {
             "id": row["id"],
             "user_id": str(row["user_id"]) if row["user_id"] is not None else None,
             "completed_at": row["completed_at"],
             "question_ids": question_ids,
+            "units": units,
         }
 
 

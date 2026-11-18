@@ -428,10 +428,11 @@ class NoteAssociation(BaseModel):
     What a note is about. At most one per note.
     
     Fields:
-        type: "general" (default), "accuracy", "calibration", or "question"
-        id: For "question", the question's id from the results payload; null otherwise
+        type: "general" (default), "accuracy", "calibration", "topic", or "question"
+        id: For "topic", the unit (e.g. "6"); for "question", the question's id from
+            the results payload; null otherwise
     """
-    type: Literal["general", "accuracy", "calibration", "question"] = "general"
+    type: Literal["general", "accuracy", "calibration", "topic", "question"] = "general"
     id: Optional[Union[int, str]] = None
 
 

@@ -552,7 +552,7 @@ def get_user_exam_trends(user_id: str) -> Dict:
 # Assessment Notes
 # ============================================================================
 
-NOTE_ASSOCIATION_TYPES = ("general", "accuracy", "calibration", "question")
+NOTE_ASSOCIATION_TYPES = ("general", "accuracy", "calibration", "topic", "question")
 MAX_NOTE_LENGTH = 5000
 
 
@@ -601,8 +601,9 @@ def _clean_association(association: Optional[Dict], exam: Dict) -> tuple:
     """
     Validate an association against the exam and return (type, id).
     
-    None means general. Only "question" associations carry an id: the question's
-    stable database id, which must be one of this exam attempt's questions.
+    None means general. "topic" and "question" associations carry an id: for a
+    topic, the unit, which must be a unit of this exam attempt's questions; for a
+    question, its stable database id, which must be one of this attempt's questions.
     """
     if association is None:
         return "general", None
@@ -611,6 +612,13 @@ def _clean_association(association: Optional[Dict], exam: Dict) -> tuple:
         raise InvalidNoteError(
             f"Association type must be one of: {', '.join(NOTE_ASSOCIATION_TYPES)}"
         )
+    if assoc_type == "topic":
+        unit = str(association.get("id") or "").strip()
+        if not unit:
+            raise InvalidNoteError("A topic association needs the topic's unit")
+        if unit not in exam["units"]:
+            raise InvalidNoteError(f"Unit {unit} is not part of this exam")
+        return "topic", unit
     if assoc_type != "question":
         if association.get("id") is not None:
             raise InvalidNoteError(f"A '{assoc_type}' association takes no id")

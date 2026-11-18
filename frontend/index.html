@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Calibr | Study Studio</title>
-    <link rel="stylesheet" href="/styles.css?v=study-studio-12">
+    <link rel="stylesheet" href="/styles.css?v=study-studio-14">
     <script>
         MathJax = {
             tex: {
@@ -340,19 +340,25 @@
                                     placeholder="What did you notice about your results? What concepts would you like to revisit?"></textarea>
                                 <div class="note-form-row">
                                     <div class="note-association-field">
-                                        <label for="note-association">Related to</label>
-                                        <select id="note-association" class="note-association-select"></select>
+                                        <span class="note-field-label" id="note-association-label">Related to</span>
+                                        <div id="note-association"></div>
                                     </div>
                                     <button type="submit" id="add-note-btn" class="btn btn-primary" disabled>Add Note</button>
                                 </div>
                                 <p id="note-shortcut-hint" class="note-hint">Tip: Ctrl+Enter (⌘+Enter on Mac) adds the note.</p>
                             </form>
-                            <p id="note-status" class="note-status" role="status" aria-live="polite"></p>
-                            <hr id="notes-divider" class="notebook-divider" hidden>
-                            <ul id="notes-list" class="notes-list" aria-label="Saved notes, newest first"></ul>
+                            <hr class="notebook-divider">
+                            <p id="notes-general-heading" class="notes-group-label" hidden>General notes</p>
+                            <ul id="notes-list" class="notes-list" aria-labelledby="notes-general-heading"></ul>
+                            <p id="notes-index-heading" class="notes-group-label">Pinned to results</p>
+                            <ul id="notes-index" class="notes-index" aria-labelledby="notes-index-heading"></ul>
                         </div>
                     </details>
                 </section>
+
+                <!-- Note action messages: announced here, shown in the toast -->
+                <p id="note-status" class="visually-hidden" role="status" aria-live="polite"></p>
+                <div id="note-toast" class="note-toast" hidden></div>
 
                 <div id="results-actions">
                     <button id="new-exam-btn" class="btn btn-primary">Take Another Exam</button>
@@ -373,6 +379,6 @@
     </aside>
     </div>
 
-    <script src="/app.js?v=study-studio-12"></script>
+    <script src="/app.js?v=study-studio-14"></script>
 </body>
 </html>

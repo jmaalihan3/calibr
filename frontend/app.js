@@ -949,21 +949,29 @@ function renderResults(data) {
     if (averageConfidenceHTML || brierScoreHTML || biasScoreHTML) {
         calibrationSectionHTML = `
             <div style="margin-top: 20px; padding-top: 20px; border-top: 1px solid #b7bdb0;">
-                <h3 style="font-size: 1.2rem; color: #24312d; margin-bottom: 15px;">Calibration</h3>
+                <div class="note-anchor-head">
+                    <h3 style="font-size: 1.2rem; color: #24312d;">Calibration</h3>
+                    ${notePinButtonHTML('calibration')}
+                </div>
                 ${averageConfidenceHTML}
                 ${brierScoreHTML}
                 ${biasScoreHTML}
+                ${noteSlotHTML('calibration', 'Add a note about confidence & calibration')}
             </div>
         `;
     }
     
     scoreSummary.innerHTML = `
         <div>
-            <h3 style="font-size: 1.2rem; color: #24312d; margin-bottom: 15px;">Accuracy</h3>
+            <div class="note-anchor-head">
+                <h3 style="font-size: 1.2rem; color: #24312d;">Accuracy</h3>
+                ${notePinButtonHTML('accuracy')}
+            </div>
             <div class="score">${data.score} / ${data.total}</div>
             <div class="percentage">${data.percentage}%</div>
         </div>
         ${predictionSectionHTML}
+        ${noteSlotHTML('accuracy', 'Add a note about your score')}
         ${comparisonSectionHTML}
         ${calibrationSectionHTML}
     `;
@@ -1077,6 +1085,9 @@ function renderResults(data) {
         const unitPct = unitTotal > 0 ? Math.round(unitCorrect / unitTotal * 100) : 0;
         const unitTitle = unit !== '0' ? `Unit ${unit}: ${unitData.unitName}` : unitData.unitName;
         const topicPredictionHTML = buildTopicPredictionBlock(topicPredictionsByUnit[unit]);
+        // Topic notes need the unit the API knows (questions without one can't be grouped)
+        const rawUnit = data.results[unitResults[0].originalIndex].unit;
+        const topicAnchor = rawUnit != null && rawUnit !== '' ? `topic:${rawUnit}` : null;
         
         // Collapsed by default: the summary row shows only topic accuracy
         htmlContent += `
@@ -1084,11 +1095,13 @@ function renderResults(data) {
                 <summary class="unit-header">
                     <h3>${escapeHtml(unitTitle)}</h3>
                     <span class="unit-score">${unitCorrect} / ${unitTotal} correct · ${unitPct}%</span>
+                    ${topicAnchor ? notePinButtonHTML(topicAnchor) : ''}
                     <span class="unit-chevron" aria-hidden="true">▾</span>
                 </summary>
                 <div class="unit-details">
                 ${topicPredictionHTML}
                 ${unitComparisonHTML}
+                ${topicAnchor ? noteSlotHTML(topicAnchor, `Add a note about ${unitTitle}`) : ''}
                 
                 <div class="questions-container">
         `;
@@ -1254,6 +1267,7 @@ function renderResults(data) {
             
             // Generate unique ID for accordion
             const accordionId = `question-${questionNum}`;
+            const questionAnchor = `question:${result.question_id}`;
             
             htmlContent += `
                 <div class="question-card">
@@ -1262,10 +1276,12 @@ function renderResults(data) {
                             <span class="result-icon">${resultIcon}</span>
                             <span class="question-title">${headerText}</span>
                         </div>
+                        ${notePinButtonHTML(questionAnchor, { small: true })}
                         <span class="expand-icon" id="${accordionId}-icon">▼</span>
                     </div>
                     <div class="question-content" id="${accordionId}" style="display: none;">
                         ${feedbackHTML}
+                        ${noteSlotHTML(questionAnchor, `Add a note about Q${questionNum}`)}
                     </div>
                 </div>
             `;
@@ -2276,38 +2292,78 @@ if (document.readyState === 'loading') {
 // Assessment Notes (results page)
 // ============================================================================
 //
-// Free-form notes on one exam attempt, each optionally "related to" one result:
-// the attempt in general, overall accuracy, confidence & calibration, or a
-// single question (by its stable question id). Stored server-side per attempt.
+// Free-form notes on one exam attempt, each optionally "related to" one result.
+// Associations nest like the results page: the assessment (general, overall
+// accuracy, confidence & calibration) > a topic (unit) > a question (by its
+// stable question id). Stored server-side per attempt.
 
 const NOTE_FIXED_ASSOCIATIONS = [
-    { value: 'general', label: 'General Assessment' },
-    { value: 'accuracy', label: 'Overall Accuracy' },
-    { value: 'calibration', label: 'Confidence & Calibration' }
+    { value: 'general', label: 'General Assessment', pickerLabel: 'General' },
+    { value: 'accuracy', label: 'Overall Accuracy', pickerLabel: 'Overall accuracy' },
+    { value: 'calibration', label: 'Confidence & Calibration', pickerLabel: 'Confidence & calibration' }
 ];
 
 const notesState = {
     examId: null,          // Attempt whose notes are shown
     notes: [],             // Saved notes for that attempt
-    questionOptions: [],   // [{value: 'question:<id>', label, short}] in results order
-    drafts: {},            // examId -> {content, association}: unsaved new-note text
-    editing: null,         // {noteId, content, association} while a note is being edited
+    topics: [],            // [{unit, name, title, questions: [{value, number, title, isCorrect, confidence}]}]
+    metricHints: {},       // association value -> short figure shown in the picker (e.g. '6 / 10')
+    drafts: {},            // examId -> {content, association, inline: {anchor: {open, content}}}: unsaved writing
+    editing: null,         // {noteId, mode: 'edit'|'move', content, association} while a note is edited or moved
     confirmingDelete: null, // noteId awaiting delete confirmation
     busy: false            // A save/update/delete request is in flight
 };
 
 
-/** Encode an API association as a <select> value, and back. */
+/**
+ * Encode an API association as a picker value, and back:
+ * 'general' | 'accuracy' | 'calibration' | 'topic:<unit>' | 'question:<id>'.
+ */
 function associationToValue(association) {
     if (!association || !association.type) return 'general';
-    return association.type === 'question' ? `question:${association.id}` : association.type;
+    if (association.type === 'question' || association.type === 'topic') {
+        return `${association.type}:${association.id}`;
+    }
+    return association.type;
 }
 
 function valueToAssociation(value) {
-    if (value && value.startsWith('question:')) {
-        return { type: 'question', id: value.slice('question:'.length) };
+    for (const type of ['question', 'topic']) {
+        if (value && value.startsWith(`${type}:`)) return { type, id: value.slice(type.length + 1) };
     }
     return { type: value || 'general', id: null };
+}
+
+
+/** Where a picker value sits in the tree: {topic, question} (either may be null). */
+function locateAssociation(value) {
+    for (const topic of notesState.topics) {
+        if (value === `topic:${topic.unit}`) return { topic, question: null };
+        const question = topic.questions.find(q => q.value === value);
+        if (question) return { topic, question };
+    }
+    return { topic: null, question: null };
+}
+
+
+/**
+ * The chosen association as breadcrumb segments, from the assessment down.
+ * Each segment: {text, spoken}. The last one is the selected item.
+ */
+function associationPath(value) {
+    const fixed = NOTE_FIXED_ASSOCIATIONS.find(o => o.value === value);
+    if (fixed) return [{ text: 'Assessment', spoken: 'Assessment' }, { text: fixed.pickerLabel, spoken: fixed.pickerLabel }];
+    const { topic, question } = locateAssociation(value);
+    if (!topic) {
+        const type = valueToAssociation(value).type;
+        return [{ text: 'Assessment', spoken: 'Assessment' }, { text: type === 'topic' ? 'Topic' : 'Question', spoken: type }];
+    }
+    if (!question) return [{ text: 'Assessment', spoken: 'Assessment' }, { text: topic.title, spoken: topic.title }];
+    return [
+        { text: 'Assessment', spoken: 'Assessment' },
+        { text: topic.short, spoken: topic.short },
+        { text: `Q${question.number}: ${question.title}`, spoken: `Question ${question.number}, ${question.title}` }
+    ];
 }
 
 
@@ -2316,12 +2372,13 @@ function associationLabel(association) {
     const value = associationToValue(association);
     const fixed = NOTE_FIXED_ASSOCIATIONS.find(o => o.value === value);
     if (fixed) return fixed.label;
-    const question = notesState.questionOptions.find(o => o.value === value);
-    return question ? question.short : 'Question';
+    const { topic, question } = locateAssociation(value);
+    if (!topic) return association.type === 'topic' ? 'Topic' : 'Question';
+    return question ? `${topic.short} › Q${question.number}: ${question.title}` : topic.title;
 }
 
 
-/** Plain-text, shortened description of a question for the selector. */
+/** Plain-text, shortened description of a question for the picker. */
 function shortQuestionDescription(result) {
     if (result.review && result.review.title) return result.review.title;
     const div = document.createElement('div');
@@ -2331,18 +2388,322 @@ function shortQuestionDescription(result) {
 }
 
 
-/** Fill a <select> with the association options and pick `selected`. */
-function fillAssociationSelect(select, selected) {
-    select.innerHTML = '';
-    NOTE_FIXED_ASSOCIATIONS.forEach(o => select.add(new Option(o.label, o.value)));
-    if (notesState.questionOptions.length) {
-        const group = document.createElement('optgroup');
-        group.label = 'Individual Questions';
-        notesState.questionOptions.forEach(o => group.appendChild(new Option(o.label, o.value)));
-        select.appendChild(group);
+/**
+ * Build the picker tree from the results payload: topics in the same order as
+ * the results page, each with its questions numbered as on that page.
+ */
+function buildAssociationTree(data) {
+    const byUnit = new Map();
+    (data.results || []).forEach((result, index) => {
+        const unit = result.unit != null && result.unit !== '' ? String(result.unit) : '';
+        if (!byUnit.has(unit)) {
+            const name = result.unit_name || 'Uncategorized';
+            byUnit.set(unit, {
+                unit,
+                name,
+                title: unit ? `Unit ${unit} · ${name}` : name,
+                short: unit ? `Unit ${unit}` : name,
+                questions: []
+            });
+        }
+        byUnit.get(unit).questions.push({
+            value: `question:${result.question_id}`,
+            number: index + 1,
+            title: shortQuestionDescription(result) || `Question ${index + 1}`,
+            isCorrect: Boolean(result.is_correct),
+            confidence: result.confidence
+        });
+    });
+    const sortKey = unit => (/^\d+$/.test(unit) ? [0, parseInt(unit, 10), ''] : [1, 0, unit || '￿']);
+    return [...byUnit.values()].sort((a, b) => {
+        const ka = sortKey(a.unit), kb = sortKey(b.unit);
+        return ka[0] - kb[0] || ka[1] - kb[1] || ka[2].localeCompare(kb[2]);
+    });
+}
+
+
+// ----------------------------------------------------------------------------
+// "Related to" picker: Assessment > Topic > Question
+// ----------------------------------------------------------------------------
+//
+// A button shows the chosen path as a breadcrumb. It opens a panel with two
+// columns: the assessment-level choices and topics on the left, and the open
+// topic's "Whole topic" + questions on the right. On narrow screens the panel
+// shows one level at a time with a back row. Keyboard: arrows move, → opens a
+// topic, ← goes back, Enter/Space selects, Esc closes.
+
+const PICKER_NARROW = window.matchMedia('(max-width: 600px)');
+let pickerCount = 0;
+
+// One set of listeners for every picker on the page (pickers in the notes list
+// are rebuilt on each render, so they don't add their own)
+function eachAssociationPicker(fn) {
+    document.querySelectorAll('.assoc-picker').forEach(host => host.assocPicker && fn(host.assocPicker));
+}
+document.addEventListener('click', (e) => eachAssociationPicker(p => p.closeIfOutside(e)));
+PICKER_NARROW.addEventListener?.('change', () => eachAssociationPicker(p => p.relayout()));
+
+function createAssociationPicker(host, { value = 'general', labelledBy, onChange } = {}) {
+    const uid = `assoc-picker-${++pickerCount}`;
+    const st = { value, open: false, topic: null, level: 'root' };
+    const narrow = () => PICKER_NARROW.matches;
+    host.classList.add('assoc-picker');
+
+    const findTopic = unit => notesState.topics.find(t => t.unit === unit);
+
+    function optionHTML({ key, main, aside = '', selected = false, opens = false, isOpen = false, extraClass = '' }) {
+        return `<button type="button" class="assoc-opt${isOpen ? ' is-open' : ''}${extraClass}" data-key="${escapeAttr(key)}"
+                role="option" aria-selected="${selected}"${opens ? ' aria-haspopup="listbox"' : ''} tabindex="-1">
+            <span class="assoc-check" aria-hidden="true">${selected ? '✓' : ''}</span>
+            <span class="assoc-main">${main}</span>
+            <span class="assoc-aside">${aside}${opens ? '<span aria-hidden="true"> ›</span>' : ''}</span>
+        </button>`;
     }
-    select.value = selected;
-    if (select.value !== selected) select.value = 'general';
+
+    function rootColumnHTML() {
+        const { topic: selectedTopic } = locateAssociation(st.value);
+        let html = `<div class="assoc-col" data-col="root" role="listbox" aria-label="Assessment">
+            <div class="assoc-col-head">Assessment</div>`;
+        NOTE_FIXED_ASSOCIATIONS.forEach(o => {
+            html += optionHTML({
+                key: `a:${o.value}`, main: escapeHtml(o.pickerLabel),
+                aside: escapeHtml(notesState.metricHints[o.value] || ''), selected: st.value === o.value
+            });
+        });
+        if (notesState.topics.length) {
+            html += `<div class="assoc-group" aria-hidden="true">Topics</div>`;
+            notesState.topics.forEach(t => {
+                const right = t.questions.filter(q => q.isCorrect).length;
+                const contains = selectedTopic === t;
+                html += optionHTML({
+                    key: `t:${t.unit}`,
+                    main: contains ? `<strong>${escapeHtml(t.title)}</strong>` : escapeHtml(t.title),
+                    aside: `<span class="visually-hidden">${right} of ${t.questions.length} correct</span><span aria-hidden="true">${right}/${t.questions.length}</span>`,
+                    opens: true, isOpen: !narrow() && st.topic === t.unit
+                });
+            });
+        }
+        return html + '</div>';
+    }
+
+    function topicColumnHTML() {
+        const t = findTopic(st.topic);
+        if (!t) {
+            return `<div class="assoc-col" data-col="topic"><p class="assoc-empty">Choose a topic to see its questions.</p></div>`;
+        }
+        const right = t.questions.filter(q => q.isCorrect).length;
+        let html = `<div class="assoc-col" data-col="topic" role="listbox" aria-label="${escapeAttr(t.title)}">`;
+        if (narrow()) {
+            html += `<button type="button" class="assoc-opt assoc-back" data-key="back" tabindex="-1">
+                <span aria-hidden="true">‹</span><span class="assoc-main">Assessment</span><span></span></button>`;
+        }
+        html += `<div class="assoc-col-head"><span>${escapeHtml(t.title)}</span>
+            <span class="assoc-col-score">${right} of ${t.questions.length} correct</span></div>`;
+        // Questions without a unit can't be grouped as a topic, only picked one by one
+        if (t.unit) {
+            html += optionHTML({ key: `T:${t.unit}`, main: 'Whole topic', selected: st.value === `topic:${t.unit}` });
+            html += `<div class="assoc-group" aria-hidden="true">Questions</div>`;
+        }
+        t.questions.forEach(q => {
+            const confidence = q.confidence != null ? ` ${q.confidence}%` : '';
+            html += optionHTML({
+                key: `q:${q.value}`,
+                main: `<span class="assoc-qnum">Q${q.number}</span>${escapeHtml(q.title)}`,
+                aside: `<span class="${q.isCorrect ? 'assoc-ok' : 'assoc-wrong'}" aria-hidden="true">${q.isCorrect ? '✓' : '✗'}</span>`
+                    + `<span class="visually-hidden">${q.isCorrect ? 'correct' : 'incorrect'}${confidence ? `, confidence${confidence}` : ''}</span>`
+                    + `<span aria-hidden="true">${confidence}</span>`,
+                selected: st.value === q.value
+            });
+        });
+        return html + '</div>';
+    }
+
+    function columnsHTML() {
+        if (narrow()) return st.level === 'topic' ? topicColumnHTML() : rootColumnHTML();
+        return rootColumnHTML() + topicColumnHTML();
+    }
+
+    function render(focusKey) {
+        const path = associationPath(st.value);
+        const crumbs = path.map((seg, i) => `${i ? '<span class="assoc-crumb-sep" aria-hidden="true">›</span>' : ''}`
+            + `<span class="assoc-crumb${i === path.length - 1 ? ' is-leaf' : ''}">${escapeHtml(seg.text)}</span>`).join('');
+        const spoken = path.map(seg => seg.spoken).join(', ');
+        host.innerHTML = `
+            <div class="assoc-control">
+                <button type="button" class="assoc-trigger" id="${uid}-trigger" aria-haspopup="listbox"
+                    aria-expanded="${st.open}" aria-controls="${uid}-panel"
+                    aria-labelledby="${labelledBy ? `${labelledBy} ` : ''}${uid}-trigger-text">
+                    <span class="assoc-crumbs" aria-hidden="true">${crumbs}</span>
+                    <span class="visually-hidden" id="${uid}-trigger-text">${escapeHtml(spoken)}</span>
+                    <span class="assoc-caret" aria-hidden="true">▾</span>
+                </button>
+                ${st.value !== 'general' ? `<button type="button" class="assoc-clear" data-clear aria-label="Reset to General" title="Reset to General">×</button>` : ''}
+            </div>
+            ${st.open ? `<div class="assoc-panel${narrow() ? ' is-narrow' : ''}" id="${uid}-panel"><div class="assoc-cols">${columnsHTML()}</div></div>` : ''}`;
+        keepPanelOnScreen();
+        focus(focusKey);
+    }
+
+    /** Shift the floating panel left if it would run past the right edge of the window. */
+    function keepPanelOnScreen() {
+        const panel = host.querySelector('.assoc-panel:not(.is-narrow)');
+        if (!panel) return;
+        const gutter = 16;
+        const overflow = panel.getBoundingClientRect().right - (document.documentElement.clientWidth - gutter);
+        if (overflow > 0) {
+            const room = host.getBoundingClientRect().left - gutter;
+            panel.style.left = `${-Math.max(0, Math.min(overflow, room))}px`;
+        }
+    }
+
+    /** Re-render only the panel's columns (keeps the trigger and scroll position stable). */
+    function renderColumns(focusKey) {
+        const cols = host.querySelector('.assoc-cols');
+        if (!cols) return render(focusKey);
+        const rootScroll = cols.querySelector('[data-col="root"]')?.scrollTop || 0;
+        cols.innerHTML = columnsHTML();
+        const root = cols.querySelector('[data-col="root"]');
+        if (root) root.scrollTop = rootScroll;
+        focus(focusKey);
+    }
+
+    function focus(key) {
+        if (!key) return;
+        if (key === 'trigger') { host.querySelector('.assoc-trigger')?.focus(); return; }
+        const target = host.querySelector(`.assoc-opt[data-key="${CSS.escape(key)}"]`)
+            || host.querySelector('.assoc-panel .assoc-opt');
+        if (target) {
+            target.focus();
+            target.scrollIntoView?.({ block: 'nearest' });
+        }
+    }
+
+    /** Key of the option holding the current value, once the panel shows it. */
+    function currentKey() {
+        if (st.value.startsWith('question:')) return `q:${st.value}`;
+        if (st.value.startsWith('topic:')) return `T:${st.value.slice(6)}`;
+        return `a:${st.value}`;
+    }
+
+    function open() {
+        const { topic } = locateAssociation(st.value);
+        st.topic = topic ? topic.unit : (notesState.topics[0] ? notesState.topics[0].unit : null);
+        st.level = narrow() && topic ? 'topic' : 'root';
+        st.open = true;
+        render(currentKey());
+    }
+
+    function close(returnFocus = true) {
+        if (!st.open) return;
+        st.open = false;
+        render(returnFocus ? 'trigger' : null);
+    }
+
+    function choose(value) {
+        const changed = value !== st.value;
+        st.value = value;
+        st.open = false;
+        render('trigger');
+        if (changed && onChange) onChange(value);
+    }
+
+    function openTopic(unit, focusKey) {
+        st.topic = unit;
+        st.level = 'topic';
+        renderColumns(focusKey);
+    }
+
+    host.addEventListener('click', (e) => {
+        if (e.target.closest('[data-clear]')) {
+            choose('general');
+            return;
+        }
+        if (e.target.closest('.assoc-trigger')) {
+            st.open ? close() : open();
+            return;
+        }
+        const option = e.target.closest('.assoc-opt');
+        if (!option) return;
+        const key = option.dataset.key;
+        const kind = key.slice(0, 1), id = key.slice(2);
+        if (key === 'back') { st.level = 'root'; renderColumns(`t:${st.topic}`); }
+        else if (kind === 'a') choose(id);
+        else if (kind === 't') openTopic(id, narrow() ? null : key);
+        else if (kind === 'T') choose(`topic:${id}`);
+        else if (kind === 'q') choose(id);
+        if (kind === 't' && narrow()) focus(findTopic(id)?.unit ? `T:${id}` : 'back');
+    });
+
+    // Pointing at a topic shows its questions (two-column layout only)
+    host.addEventListener('mouseover', (e) => {
+        if (!st.open || narrow()) return;
+        const option = e.target.closest('.assoc-opt[data-key^="t:"]');
+        if (option && st.topic !== option.dataset.key.slice(2)) {
+            st.topic = option.dataset.key.slice(2);
+            renderColumns();
+        }
+    });
+
+    host.addEventListener('keydown', (e) => {
+        if (!st.open) {
+            if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && e.target.closest('.assoc-trigger')) {
+                e.preventDefault();
+                open();
+            }
+            return;
+        }
+        if (e.key === 'Escape') {
+            e.preventDefault();
+            e.stopPropagation(); // don't also cancel a note edit
+            close();
+            return;
+        }
+        const option = e.target.closest('.assoc-opt');
+        if (!option) {
+            if (e.key === 'ArrowDown') { e.preventDefault(); focus(currentKey()); }
+            return;
+        }
+        const column = option.closest('.assoc-col');
+        const options = [...column.querySelectorAll('.assoc-opt')];
+        const index = options.indexOf(option);
+        const key = option.dataset.key;
+        if (e.key === 'ArrowDown') { e.preventDefault(); options[Math.min(index + 1, options.length - 1)].focus(); }
+        else if (e.key === 'ArrowUp') { e.preventDefault(); options[Math.max(index - 1, 0)].focus(); }
+        else if (e.key === 'Home') { e.preventDefault(); options[0].focus(); }
+        else if (e.key === 'End') { e.preventDefault(); options[options.length - 1].focus(); }
+        else if (e.key === 'ArrowRight' && key.startsWith('t:')) {
+            e.preventDefault();
+            const unit = key.slice(2);
+            const first = findTopic(unit)?.unit ? `T:${unit}` : `q:${findTopic(unit)?.questions[0]?.value}`;
+            openTopic(unit, first);
+        } else if (e.key === 'ArrowLeft' && column.dataset.col === 'topic') {
+            e.preventDefault();
+            st.level = 'root';
+            renderColumns(`t:${st.topic}`);
+        }
+    });
+
+    // Close when focus or a click leaves the picker
+    host.addEventListener('focusout', (e) => {
+        if (st.open && e.relatedTarget && !host.contains(e.relatedTarget)) close(false);
+    });
+    // Hooks for the shared document/viewport listeners below
+    host.assocPicker = {
+        // composedPath, not contains(): the clicked element may already have been re-rendered away
+        closeIfOutside(event) { if (st.open && !event.composedPath().includes(host)) close(false); },
+        relayout() {
+            if (!st.open) return;
+            st.level = narrow() && locateAssociation(st.value).topic ? 'topic' : 'root';
+            render();
+        }
+    };
+
+    render();
+    return {
+        get value() { return st.value; },
+        set(value) { st.value = value; st.open = false; render(); },
+        refresh() { render(); }
+    };
 }
 
 
@@ -2368,16 +2729,29 @@ async function notesRequest(path, options = {}) {
 }
 
 
-/** Show a brief confirmation (or error) under the note form. */
+/**
+ * Show a brief confirmation (or error) for a note action: a toast near the bottom
+ * of the window plus a screen-reader announcement. `showNoteId` adds a "Show"
+ * button that scrolls to that note (used when it lands somewhere else on the page).
+ */
 let noteStatusTimer = null;
-function setNoteStatus(message, isError = false) {
-    const status = document.getElementById('note-status');
-    status.textContent = message;
-    status.classList.toggle('is-error', isError);
+function setNoteStatus(message, isError = false, showNoteId = null) {
+    const toast = document.getElementById('note-toast');
+    const live = document.getElementById('note-status');
     clearTimeout(noteStatusTimer);
-    if (message && !isError) {
-        noteStatusTimer = setTimeout(() => { status.textContent = ''; }, 4000);
+    live.textContent = message || '';
+    if (!message) {
+        toast.hidden = true;
+        toast.innerHTML = '';
+        return;
     }
+    toast.classList.toggle('is-error', isError);
+    toast.innerHTML = `<span class="note-toast-text">${escapeHtml(message)}</span>`
+        + (showNoteId != null
+            ? `<button type="button" class="note-toast-btn" data-note-show="${escapeAttr(showNoteId)}">Show</button>` : '')
+        + `<button type="button" class="note-toast-close" data-note-toast-close aria-label="Dismiss message">×</button>`;
+    toast.hidden = false;
+    noteStatusTimer = setTimeout(() => { toast.hidden = true; }, isError ? 10000 : 6000);
 }
 
 
@@ -2388,24 +2762,140 @@ function updateAddNoteButton() {
 }
 
 
-/** Remember the unsaved new note for the current attempt. */
-function saveNoteDraft() {
-    if (notesState.examId == null) return;
-    notesState.drafts[notesState.examId] = {
-        content: document.getElementById('note-content').value,
-        association: document.getElementById('note-association').value
-    };
+/**
+ * Unsaved writing for the current attempt: the bottom form's text and "Related to"
+ * value, plus each section's inline composer ({anchor: {open, content}}).
+ */
+function attemptDraft(examId = notesState.examId) {
+    if (!notesState.drafts[examId]) {
+        notesState.drafts[examId] = { content: '', association: 'general', inline: {} };
+    }
+    return notesState.drafts[examId];
 }
 
 
-/** Wire up the static note form. Called once from init(). */
+/** Remember the unsaved new note in the bottom form for the current attempt. */
+function saveNoteDraft() {
+    if (notesState.examId == null) return;
+    const draft = attemptDraft();
+    draft.content = document.getElementById('note-content').value;
+    draft.association = newNotePicker ? newNotePicker.value : 'general';
+}
+
+
+let newNotePicker = null;   // "Related to" picker on the bottom new-note form
+let editNotePicker = null;  // "Move to" picker on the note being moved
+
+
+// ----------------------------------------------------------------------------
+// Pinned notes: each note shows in the results section it is related to
+// ----------------------------------------------------------------------------
+//
+// renderResults() puts a slot (data-note-anchor) and a header button
+// (data-note-pin) in each section a note can be about: overall accuracy,
+// calibration, every topic and every question. The anchor is the association
+// value ('accuracy', 'calibration', 'topic:<unit>', 'question:<id>'). General
+// notes, and any note whose section isn't on the page, stay in the bottom
+// notebook, which also lists every pinned note as a jump link.
+
+const NOTE_ICON_SVG = '<svg class="note-pin-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false">'
+    + '<path d="M3 2.5h7l3 3v8H3z"/><path d="M5.5 7h5M5.5 9.5h5M5.5 12h3"/></svg>';
+
+/** Header button for a section's notes; filled in by renderAllNotes(). */
+function notePinButtonHTML(anchor, { small = false } = {}) {
+    return `<button type="button" class="note-pin-btn${small ? ' note-pin-btn--small' : ''}"
+        data-note-pin="${escapeAttr(anchor)}"${small ? ' data-count-only' : ''} hidden></button>`;
+}
+
+/** Where a section's notes and its "+ Add a note" row go; filled in by renderAllNotes(). */
+function noteSlotHTML(anchor, prompt) {
+    return `<div class="note-pins" data-note-anchor="${escapeAttr(anchor)}" data-note-prompt="${escapeAttr(prompt)}"></div>`;
+}
+
+/** Anchors on the page, in page order. */
+function pageNoteAnchors() {
+    return [...document.querySelectorAll('#results-section [data-note-anchor]')].map(el => el.dataset.noteAnchor);
+}
+
+/** Short name for a section, for buttons and messages: "Calibration", "Unit 6", "Q4". */
+function anchorShortLabel(value) {
+    if (value === 'calibration') return 'Calibration';
+    const fixed = NOTE_FIXED_ASSOCIATIONS.find(o => o.value === value);
+    if (fixed) return fixed.pickerLabel;
+    const { topic, question } = locateAssociation(value);
+    if (question) return `Q${question.number}`;
+    if (topic) return topic.short;
+    return value.startsWith('topic:') ? 'Topic' : 'Question';
+}
+
+/** The topic anchor a question anchor belongs to, or null. */
+function parentTopicAnchor(value) {
+    if (!value.startsWith('question:')) return null;
+    const { topic } = locateAssociation(value);
+    return topic && topic.unit ? `topic:${topic.unit}` : null;
+}
+
+/** Notes in a section. A topic also counts the notes on its questions. */
+function notesInSection(anchor) {
+    return notesState.notes.filter(note => {
+        const value = associationToValue(note.association);
+        return value === anchor || (anchor.startsWith('topic:') && parentTopicAnchor(value) === anchor);
+    });
+}
+
+/** Safe fragment of an anchor for element ids. */
+function noteDomId(anchor) {
+    return anchor.replace(/[^A-Za-z0-9_-]/g, c => `_${c.charCodeAt(0)}`);
+}
+
+/** CSS attribute selector for a note's button. */
+function noteButtonSelector(action, noteId) {
+    return `[data-action="${action}"][data-note-id="${CSS.escape(String(noteId))}"]`;
+}
+
+/** Open any collapsed topic, question or notebook that contains `el`. */
+function openNoteAncestors(el) {
+    for (let node = el && el.parentElement; node; node = node.parentElement) {
+        if (node.tagName === 'DETAILS') node.open = true;
+        if (node.classList.contains('question-content') && node.style.display === 'none') toggleQuestion(node.id);
+    }
+}
+
+/** Scroll to a saved note, opening whatever it sits in, and highlight it briefly. */
+function revealNote(noteId) {
+    const item = document.getElementById(`note-${noteId}`);
+    if (!item) return;
+    openNoteAncestors(item);
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    item.scrollIntoView({ block: 'center', behavior: reduceMotion ? 'auto' : 'smooth' });
+    item.classList.remove('is-flash');
+    void item.offsetWidth; // restart the highlight if it is already showing
+    item.classList.add('is-flash');
+    setTimeout(() => item.classList.remove('is-flash'), 1600);
+    item.setAttribute('tabindex', '-1');
+    item.focus({ preventScroll: true });
+}
+
+/** Open a section's inline composer (keeping any draft) and put the cursor in it. */
+function openInlineComposer(anchor) {
+    const inline = attemptDraft().inline;
+    inline[anchor] = { open: true, content: inline[anchor] ? inline[anchor].content : '' };
+    const slot = document.querySelector(`#results-section [data-note-anchor="${CSS.escape(anchor)}"]`);
+    openNoteAncestors(slot);
+    renderAllNotes(`[data-note-compose="${CSS.escape(anchor)}"]`);
+}
+
+
+/** Wire up the note form and the notes on the results page. Called once from init(). */
 function setupNotes() {
     const form = document.getElementById('note-form');
     const textarea = document.getElementById('note-content');
-    const select = document.getElementById('note-association');
-    
+    newNotePicker = createAssociationPicker(document.getElementById('note-association'), {
+        labelledBy: 'note-association-label',
+        onChange: saveNoteDraft
+    });
+
     textarea.addEventListener('input', () => { saveNoteDraft(); updateAddNoteButton(); });
-    select.addEventListener('change', saveNoteDraft);
     textarea.addEventListener('keydown', (e) => {
         if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
             e.preventDefault();
@@ -2416,55 +2906,149 @@ function setupNotes() {
         e.preventDefault();
         addNote();
     });
-    
+
     // Opening an empty notebook goes straight to the writing box
     document.getElementById('notes-dropdown').addEventListener('toggle', (e) => {
         if (e.target.open && notesState.notes.length === 0 && !textarea.value) textarea.focus();
     });
-    
-    // Saved-note buttons and edit fields (event delegation: the list is re-rendered)
-    const list = document.getElementById('notes-list');
-    list.addEventListener('click', handleNoteListClick);
-    list.addEventListener('input', (e) => {
-        if (!notesState.editing) return;
-        if (e.target.matches('.note-edit-text')) {
-            notesState.editing.content = e.target.value;
-            const saveBtn = list.querySelector('[data-action="save-edit"]');
-            if (saveBtn) saveBtn.disabled = notesState.busy || !e.target.value.trim();
-        }
-    });
-    list.addEventListener('change', (e) => {
-        if (notesState.editing && e.target.matches('.note-edit-select')) {
-            notesState.editing.association = e.target.value;
-        }
-    });
-    list.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape' && (notesState.editing || notesState.confirmingDelete)) {
-            e.preventDefault();
-            const noteId = notesState.editing ? notesState.editing.noteId : notesState.confirmingDelete;
-            notesState.editing = null;
+
+    // Everything else is delegated: the slots and lists are re-rendered
+    const section = document.getElementById('results-section');
+    // Capture phase, so a note button inside a question header or topic summary
+    // doesn't also toggle that section
+    section.addEventListener('click', handleNotePinClick, true);
+    section.addEventListener('click', handleNoteClick);
+    section.addEventListener('input', handleNoteInput);
+    section.addEventListener('keydown', handleNoteKeydown);
+}
+
+
+/** A section's note button: show its notes, or start a note there if it has none. */
+function handleNotePinClick(event) {
+    const pin = event.target.closest('[data-note-pin]');
+    if (!pin) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const anchor = pin.dataset.notePin;
+    const order = pageNoteAnchors();
+    const notes = notesInSection(anchor).sort((a, b) =>
+        order.indexOf(associationToValue(a.association)) - order.indexOf(associationToValue(b.association)));
+    if (notes.length) {
+        revealNote(notes[0].note_id);
+    } else if (!notesState.busy) {
+        openInlineComposer(anchor);
+    }
+}
+
+
+/** Buttons on saved notes, inline composers, the index and the toast. */
+function handleNoteClick(event) {
+    const button = event.target.closest('button');
+    if (!button) return;
+    const data = button.dataset;
+
+    if (data.noteShow !== undefined) { revealNote(data.noteShow); return; }
+    if (data.noteToastClose !== undefined) { setNoteStatus(''); return; }
+    if (notesState.busy) return;
+
+    if (data.noteOpen) { openInlineComposer(data.noteOpen); return; }
+    if (data.noteClose) {
+        attemptDraft().inline[data.noteClose] = { open: false, content: '' };
+        renderAllNotes(`[data-note-open="${CSS.escape(data.noteClose)}"]`);
+        return;
+    }
+    if (data.noteAdd) { addInlineNote(data.noteAdd); return; }
+    if (!data.action) return;
+
+    const noteId = data.noteId;
+    const note = notesState.notes.find(n => String(n.note_id) === noteId);
+    switch (data.action) {
+        case 'edit':
+        case 'move':
+            if (!note) return;
             notesState.confirmingDelete = null;
-            renderNotesList(`[data-action="edit"][data-note-id="${noteId}"]`);
-        } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && e.target.matches('.note-edit-text')) {
-            e.preventDefault();
+            notesState.editing = {
+                noteId,
+                mode: data.action,
+                content: note.content,
+                association: associationToValue(note.association)
+            };
+            renderAllNotes(data.action === 'edit' ? '.note-edit-text' : '.note-move-picker .assoc-trigger');
+            break;
+        case 'cancel-edit':
+            notesState.editing = null;
+            renderAllNotes(noteButtonSelector('edit', noteId));
+            break;
+        case 'save-edit':
             saveNoteEdit();
+            break;
+        case 'delete':
+            notesState.editing = null;
+            notesState.confirmingDelete = noteId;
+            // Focus "Keep note" so an accidental Enter doesn't delete
+            renderAllNotes(noteButtonSelector('cancel-delete', noteId));
+            break;
+        case 'cancel-delete':
+            notesState.confirmingDelete = null;
+            renderAllNotes(noteButtonSelector('delete', noteId));
+            break;
+        case 'confirm-delete':
+            deleteNote(noteId);
+            break;
+    }
+}
+
+
+/** Keep typed text in state so re-rendering never loses it. */
+function handleNoteInput(event) {
+    const target = event.target;
+    if (target.matches('.note-edit-text') && notesState.editing) {
+        notesState.editing.content = target.value;
+        const saveBtn = target.closest('.note-item').querySelector('[data-action="save-edit"]');
+        if (saveBtn) saveBtn.disabled = notesState.busy || !target.value.trim();
+    } else if (target.dataset.noteCompose) {
+        const anchor = target.dataset.noteCompose;
+        attemptDraft().inline[anchor] = { open: true, content: target.value };
+        const addBtn = target.closest('.note-composer').querySelector('[data-note-add]');
+        if (addBtn) addBtn.disabled = notesState.busy || !target.value.trim();
+    }
+}
+
+
+/** Esc cancels an edit, move or delete; Ctrl/⌘+Enter saves an edit or an inline note. */
+function handleNoteKeydown(event) {
+    const target = event.target;
+    if (event.key === 'Escape' && target.closest('.note-item') && (notesState.editing || notesState.confirmingDelete)) {
+        event.preventDefault();
+        const noteId = notesState.editing ? notesState.editing.noteId : notesState.confirmingDelete;
+        notesState.editing = null;
+        notesState.confirmingDelete = null;
+        renderAllNotes(noteButtonSelector('edit', noteId));
+    } else if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+        if (target.matches('.note-edit-text')) {
+            event.preventDefault();
+            saveNoteEdit();
+        } else if (target.dataset.noteCompose) {
+            event.preventDefault();
+            addInlineNote(target.dataset.noteCompose);
         }
-    });
+    }
 }
 
 
 /**
- * Prepare the notes section for the results just rendered and load its notes.
- * Only completed attempts with an id get notes; otherwise the section stays hidden.
+ * Prepare notes for the results just rendered and load them.
+ * Only completed attempts with an id get notes; otherwise notes stay hidden.
  */
 async function loadNotesForResults(data) {
     const section = document.getElementById('assessment-notes');
     const examId = data && data.exam_id;
+    setNoteStatus('');
     if (examId == null) {
         section.hidden = true;
         return;
     }
-    
+
     const sameAttempt = notesState.examId === examId;
     notesState.examId = examId;
     if (!sameAttempt) {
@@ -2472,34 +3056,29 @@ async function loadNotesForResults(data) {
         notesState.editing = null;
         notesState.confirmingDelete = null;
     }
-    
-    // Question options, numbered as on the results page
-    notesState.questionOptions = (data.results || []).map((result, index) => {
-        const description = shortQuestionDescription(result);
-        const number = `Question ${index + 1}`;
-        return {
-            value: `question:${result.question_id}`,
-            label: description ? `${number}: ${description}` : number,
-            short: `Q${index + 1}${description ? `: ${description}` : ''}`
-        };
-    });
-    
-    // Restore this attempt's unsaved draft, if any
-    const draft = notesState.drafts[examId] || { content: '', association: 'general' };
+
+    // Picker tree: topics and questions as numbered on the results page
+    notesState.topics = buildAssociationTree(data);
+    notesState.metricHints = {
+        accuracy: data.total ? `${data.score} / ${data.total}` : '',
+        calibration: data.brier_score != null ? `Brier ${Number(data.brier_score).toFixed(2)}` : ''
+    };
+
+    // Restore this attempt's unsaved writing, if any
+    const draft = attemptDraft(examId);
     // Collapsed for a newly opened attempt, unless there's unsaved text to come back to
     if (!sameAttempt) document.getElementById('notes-dropdown').open = Boolean(draft.content.trim());
     document.getElementById('note-content').value = draft.content;
-    fillAssociationSelect(document.getElementById('note-association'), draft.association);
-    setNoteStatus('');
+    newNotePicker.set(draft.association);
     updateAddNoteButton();
     section.hidden = false;
-    renderNotesList();
-    
+    renderAllNotes();
+
     try {
         const body = await notesRequest('');
         if (notesState.examId !== examId) return; // user moved to another attempt
         notesState.notes = body.notes;
-        renderNotesList();
+        renderAllNotes();
     } catch (error) {
         if (notesState.examId !== examId) return;
         console.error('Error loading notes:', error);
@@ -2508,28 +3087,41 @@ async function loadNotesForResults(data) {
 }
 
 
-/** Save the note in the editor as a new note. */
+/** Message after a new note is saved: where it went, with "Show" if that's elsewhere on the page. */
+function announceNewNote(note, fromAnchor) {
+    const value = associationToValue(note.association);
+    if (value === 'general' || !pageNoteAnchors().includes(value)) {
+        setNoteStatus('Note saved.');
+    } else if (value === fromAnchor) {
+        setNoteStatus(`Note saved to ${anchorShortLabel(value)}.`);
+    } else {
+        setNoteStatus(`Saved and pinned to ${anchorShortLabel(value)}.`, false, note.note_id);
+    }
+}
+
+
+/** Save the note in the bottom form as a new note. */
 async function addNote() {
     const textarea = document.getElementById('note-content');
-    const select = document.getElementById('note-association');
     const content = textarea.value.trim();
     if (!content || notesState.busy) return;
-    
+
     const examId = notesState.examId;
     notesState.busy = true;
     updateAddNoteButton();
     try {
         const note = await notesRequest('', {
             method: 'POST',
-            body: JSON.stringify({ content, association: valueToAssociation(select.value) })
+            body: JSON.stringify({ content, association: valueToAssociation(newNotePicker.value) })
         });
         if (notesState.examId !== examId) return;
         notesState.notes.push(note);
         textarea.value = '';
-        select.value = 'general';
-        delete notesState.drafts[examId];
-        renderNotesList();
-        setNoteStatus('Note saved.');
+        newNotePicker.set('general');
+        Object.assign(attemptDraft(examId), { content: '', association: 'general' });
+        notesState.busy = false;
+        renderAllNotes();
+        announceNewNote(note, 'general');
         textarea.focus();
     } catch (error) {
         console.error('Error saving note:', error);
@@ -2541,75 +3133,86 @@ async function addNote() {
 }
 
 
-/** Handle Edit / Save / Cancel / Delete buttons inside the notes list. */
-function handleNoteListClick(event) {
-    const button = event.target.closest('button[data-action]');
-    if (!button || notesState.busy) return;
-    const noteId = button.dataset.noteId;
-    
-    switch (button.dataset.action) {
-        case 'edit': {
-            const note = notesState.notes.find(n => n.note_id === noteId);
-            if (!note) return;
-            notesState.confirmingDelete = null;
-            notesState.editing = {
-                noteId,
-                content: note.content,
-                association: associationToValue(note.association)
-            };
-            renderNotesList('.note-edit-text');
-            break;
-        }
-        case 'cancel-edit':
-            notesState.editing = null;
-            renderNotesList(`[data-action="edit"][data-note-id="${noteId}"]`);
-            break;
-        case 'save-edit':
-            saveNoteEdit();
-            break;
-        case 'delete':
-            notesState.editing = null;
-            notesState.confirmingDelete = noteId;
-            // Focus "Keep note" so an accidental Enter doesn't delete
-            renderNotesList(`[data-action="cancel-delete"][data-note-id="${noteId}"]`);
-            break;
-        case 'cancel-delete':
-            notesState.confirmingDelete = null;
-            renderNotesList(`[data-action="delete"][data-note-id="${noteId}"]`);
-            break;
-        case 'confirm-delete':
-            deleteNote(noteId);
-            break;
+/** Save a section's inline composer as a new note related to that section. */
+async function addInlineNote(anchor) {
+    const examId = notesState.examId;
+    const draft = attemptDraft(examId).inline[anchor];
+    const content = draft ? draft.content.trim() : '';
+    if (!content || notesState.busy) return;
+
+    const addBtn = document.querySelector(`[data-note-add="${CSS.escape(anchor)}"]`);
+    notesState.busy = true;
+    if (addBtn) addBtn.disabled = true;
+    try {
+        const note = await notesRequest('', {
+            method: 'POST',
+            body: JSON.stringify({ content, association: valueToAssociation(anchor) })
+        });
+        if (notesState.examId !== examId) return;
+        notesState.notes.push(note);
+        attemptDraft(examId).inline[anchor] = { open: false, content: '' };
+        notesState.busy = false;
+        renderAllNotes(`[data-note-open="${CSS.escape(anchor)}"]`);
+        announceNewNote(note, anchor);
+    } catch (error) {
+        console.error('Error saving note:', error);
+        setNoteStatus(`Note not saved: ${error.message}`, true);
+        if (addBtn) addBtn.disabled = false;
+    } finally {
+        notesState.busy = false;
     }
 }
 
 
-/** Save the note being edited (text and association). */
+/** Save the note being edited (its text) or moved (its association). */
 async function saveNoteEdit() {
     const edit = notesState.editing;
     if (!edit || notesState.busy) return;
-    const content = edit.content.trim();
-    if (!content) {
-        setNoteStatus("A note can't be empty. Delete it instead if you no longer need it.", true);
-        return;
+    const note = notesState.notes.find(n => String(n.note_id) === edit.noteId);
+    if (!note) return;
+
+    let changes;
+    if (edit.mode === 'move') {
+        if (edit.association === associationToValue(note.association)) {
+            notesState.editing = null;
+            renderAllNotes(noteButtonSelector('move', edit.noteId));
+            return;
+        }
+        changes = { association: valueToAssociation(edit.association) };
+    } else {
+        const content = edit.content.trim();
+        if (!content) {
+            setNoteStatus("A note can't be empty. Delete it instead if you no longer need it.", true);
+            return;
+        }
+        changes = { content };
     }
-    
+
     const examId = notesState.examId;
+    const fromAnchor = associationToValue(note.association);
     notesState.busy = true;
     try {
         const updated = await notesRequest(`/${encodeURIComponent(edit.noteId)}`, {
             method: 'PATCH',
-            body: JSON.stringify({ content, association: valueToAssociation(edit.association) })
+            body: JSON.stringify(changes)
         });
         if (notesState.examId !== examId) return;
-        notesState.notes = notesState.notes.map(n => (n.note_id === updated.note_id ? updated : n));
+        notesState.notes = notesState.notes.map(n => (String(n.note_id) === String(updated.note_id) ? updated : n));
         notesState.editing = null;
         notesState.busy = false;
-        renderNotesList(`[data-action="edit"][data-note-id="${updated.note_id}"]`);
-        setNoteStatus('Note updated.');
+        if (edit.mode === 'move') {
+            // The note leaves this spot: keep focus where the student was working
+            renderAllNotes(`[data-note-anchor="${CSS.escape(fromAnchor)}"] .note-add-row, `
+                + `[data-note-anchor="${CSS.escape(fromAnchor)}"] .note-compose-text, #note-content`);
+            const to = associationToValue(updated.association);
+            setNoteStatus(`Moved to ${to === 'general' ? 'General' : anchorShortLabel(to)}.`, false, updated.note_id);
+        } else {
+            renderAllNotes(noteButtonSelector('edit', updated.note_id));
+            setNoteStatus('Note updated.');
+        }
     } catch (error) {
         console.error('Error updating note:', error);
-        setNoteStatus(`Note not updated: ${error.message}`, true);
+        setNoteStatus(`Note not ${edit.mode === 'move' ? 'moved' : 'updated'}: ${error.message}`, true);
     } finally {
         notesState.busy = false;
     }
@@ -2619,16 +3222,18 @@ async function saveNoteEdit() {
 /** Delete a note after the inline confirmation. */
 async function deleteNote(noteId) {
     const examId = notesState.examId;
+    const note = notesState.notes.find(n => String(n.note_id) === noteId);
+    const fromAnchor = note ? associationToValue(note.association) : 'general';
     notesState.busy = true;
     try {
         await notesRequest(`/${encodeURIComponent(noteId)}`, { method: 'DELETE' });
         if (notesState.examId !== examId) return;
-        notesState.notes = notesState.notes.filter(n => n.note_id !== noteId);
+        notesState.notes = notesState.notes.filter(n => String(n.note_id) !== noteId);
         notesState.confirmingDelete = null;
         notesState.busy = false;
-        renderNotesList();
+        renderAllNotes(`[data-note-anchor="${CSS.escape(fromAnchor)}"] .note-add-row, `
+            + `[data-note-anchor="${CSS.escape(fromAnchor)}"] .note-compose-text, #note-content`);
         setNoteStatus('Note deleted.');
-        document.getElementById('note-content').focus();
     } catch (error) {
         console.error('Error deleting note:', error);
         setNoteStatus(`Note not deleted: ${error.message}`, true);
@@ -2652,81 +3257,192 @@ function formatNoteTime(iso) {
 }
 
 
+/** One saved note, in its read, edit, move or confirm-delete state. */
+function noteItemHTML(note, { showChip = false } = {}) {
+    const rawId = String(note.note_id);
+    const id = escapeAttr(rawId);
+    const excerpt = escapeAttr(note.content.slice(0, 40));
+    const edited = note.updated_at && note.updated_at !== note.created_at;
+    const time = `${formatNoteTime(note.created_at)}${edited ? ' · edited' : ''}`;
+    let chip = '';
+    if (showChip) {
+        const assocType = note.association && note.association.type;
+        const chipClass = assocType === 'question' || assocType === 'topic' ? 'note-chip note-chip--question' : 'note-chip';
+        const label = associationLabel(note.association);
+        chip = `<span class="${chipClass}" title="${escapeAttr(label)}"><span class="visually-hidden">Related to: </span>${escapeHtml(label)}</span>`;
+    }
+    const meta = `
+        <div class="note-meta">
+            ${chip}
+            <time class="note-time" datetime="${escapeAttr(note.created_at)}">${escapeHtml(time)}</time>
+        </div>`;
+    const editing = notesState.editing && notesState.editing.noteId === rawId ? notesState.editing : null;
+
+    if (editing && editing.mode === 'edit') {
+        return `
+            <li class="note-item" id="note-${id}">
+                ${meta}
+                <label for="note-edit-${id}" class="visually-hidden">Edit note</label>
+                <textarea id="note-edit-${id}" class="note-textarea note-edit-text" rows="4" maxlength="5000">${escapeHtml(editing.content)}</textarea>
+                <div class="note-actions">
+                    <button type="button" class="btn btn-primary" data-action="save-edit" data-note-id="${id}"
+                        ${editing.content.trim() ? '' : 'disabled'}>Save</button>
+                    <button type="button" class="btn btn-secondary" data-action="cancel-edit" data-note-id="${id}">Cancel</button>
+                </div>
+            </li>`;
+    }
+
+    let controls;
+    if (editing && editing.mode === 'move') {
+        controls = `
+            <div class="note-move">
+                <span class="note-field-label" id="note-move-label-${id}">Move to</span>
+                <div class="note-move-picker" data-labelled-by="note-move-label-${id}"></div>
+            </div>
+            <div class="note-actions">
+                <button type="button" class="btn btn-primary" data-action="save-edit" data-note-id="${id}">Move</button>
+                <button type="button" class="btn btn-secondary" data-action="cancel-edit" data-note-id="${id}">Cancel</button>
+            </div>`;
+    } else if (notesState.confirmingDelete === rawId) {
+        controls = `
+            <div class="note-confirm" role="group" aria-label="Confirm delete">
+                <p>Delete this note? This can't be undone.</p>
+                <button type="button" class="btn btn-danger" data-action="confirm-delete" data-note-id="${id}">Delete</button>
+                <button type="button" class="btn btn-secondary" data-action="cancel-delete" data-note-id="${id}">Keep note</button>
+            </div>`;
+    } else {
+        controls = `
+            <div class="note-actions">
+                <button type="button" class="btn btn-secondary" data-action="edit" data-note-id="${id}" aria-label="Edit note: ${excerpt}">Edit</button>
+                <button type="button" class="btn btn-secondary" data-action="move" data-note-id="${id}" aria-label="Move note: ${excerpt}">Move</button>
+                <button type="button" class="btn btn-secondary" data-action="delete" data-note-id="${id}" aria-label="Delete note: ${excerpt}">Delete</button>
+            </div>`;
+    }
+
+    return `
+        <li class="note-item" id="note-${id}">
+            ${meta}
+            <p class="note-content">${escapeHtml(note.content)}</p>
+            ${controls}
+        </li>`;
+}
+
+
+/** A section's "+ Add a note" row, or its open composer. */
+function inlineComposerHTML(anchor, prompt) {
+    const draft = attemptDraft().inline[anchor];
+    const a = escapeAttr(anchor);
+    if (!draft || !draft.open) {
+        return `<button type="button" class="note-add-row" data-note-open="${a}">+ ${escapeHtml(prompt)}</button>`;
+    }
+    const uid = `note-compose-${noteDomId(anchor)}`;
+    return `
+        <div class="note-composer">
+            <label for="${uid}" class="visually-hidden">${escapeHtml(prompt)}</label>
+            <textarea id="${uid}" class="note-textarea note-compose-text" data-note-compose="${a}" rows="3" maxlength="5000"
+                placeholder="What did you notice here? What would you like to revisit?">${escapeHtml(draft.content)}</textarea>
+            <div class="note-actions">
+                <span class="note-composer-hint">Pinned to ${escapeHtml(anchorShortLabel(anchor))}</span>
+                <button type="button" class="btn btn-primary" data-note-add="${a}"
+                    ${draft.content.trim() && !notesState.busy ? '' : 'disabled'}>Add Note</button>
+                <button type="button" class="btn btn-secondary" data-note-close="${a}">Cancel</button>
+            </div>
+        </div>`;
+}
+
+
 /**
- * Render the saved notes. `focusSelector` (optional) is focused afterwards so
- * keyboard users stay in place when the list is rebuilt.
+ * Render every note on the results page: each section's slot and header button,
+ * then the bottom notebook (general notes and the index of pinned notes).
+ * `focusSelector` (optional; may list fallbacks) is focused afterwards so
+ * keyboard users stay in place when the notes are rebuilt.
  */
-function renderNotesList(focusSelector) {
-    const list = document.getElementById('notes-list');
+function renderAllNotes(focusSelector) {
+    const section = document.getElementById('results-section');
+    const anchors = pageNoteAnchors();
+    const byAnchor = new Map();
+    const loose = [];   // general, or about a section that isn't on this page
+    notesState.notes.forEach(note => {
+        const value = associationToValue(note.association);
+        if (value !== 'general' && anchors.includes(value)) {
+            if (!byAnchor.has(value)) byAnchor.set(value, []);
+            byAnchor.get(value).push(note);
+        } else {
+            loose.push(note);
+        }
+    });
+
+    // Each section: its notes (oldest first, in reading order), then the composer
+    section.querySelectorAll('[data-note-anchor]').forEach(slot => {
+        const anchor = slot.dataset.noteAnchor;
+        const notes = byAnchor.get(anchor) || [];
+        const label = associationLabel(valueToAssociation(anchor));
+        slot.innerHTML = (notes.length
+            ? `<ul class="notes-list" aria-label="Notes on ${escapeAttr(label)}">${notes.map(n => noteItemHTML(n)).join('')}</ul>`
+            : '') + inlineComposerHTML(anchor, slot.dataset.notePrompt);
+    });
+
+    // Header buttons: count (topics include their questions' notes), or "+ Note"
+    section.querySelectorAll('[data-note-pin]').forEach(button => {
+        const anchor = button.dataset.notePin;
+        const count = notesInSection(anchor).length;
+        const label = associationLabel(valueToAssociation(anchor));
+        const countText = `${count} note${count === 1 ? '' : 's'}`;
+        button.hidden = button.hasAttribute('data-count-only') && count === 0;
+        button.classList.toggle('has-notes', count > 0);
+        button.innerHTML = `${NOTE_ICON_SVG}<span aria-hidden="true">${count ? countText : '+ Note'}</span>`;
+        button.setAttribute('aria-label', count ? `Show ${countText} on ${label}` : `Add a note about ${label}`);
+    });
+
+    // Notebook summary
     const count = notesState.notes.length;
     document.getElementById('notes-count').textContent =
         count ? `${count} note${count === 1 ? '' : 's'}` : 'No notes yet';
-    document.getElementById('notes-divider').hidden = count === 0;
     const latest = notesState.notes[count - 1];
     document.getElementById('notes-excerpt').textContent = latest
         ? `“${latest.content.replace(/\s+/g, ' ')}”`
         : 'Add a thought about these results…';
-    
-    // Newest first, like a notebook (the writing box sits above the list)
-    list.innerHTML = [...notesState.notes].reverse().map(note => {
-        const id = escapeAttr(note.note_id);
-        const chipClass = note.association && note.association.type === 'question'
-            ? 'note-chip note-chip--question' : 'note-chip';
-        const label = escapeHtml(associationLabel(note.association));
-        const labelAttr = escapeAttr(associationLabel(note.association));
-        const excerpt = escapeAttr(note.content.slice(0, 40));
-        const edited = note.updated_at && note.updated_at !== note.created_at;
-        const time = `${formatNoteTime(note.created_at)}${edited ? ' · edited' : ''}`;
-        const meta = `
-            <div class="note-meta">
-                <span class="${chipClass}" title="${labelAttr}"><span class="visually-hidden">Related to: </span>${label}</span>
-                <time class="note-time" datetime="${escapeAttr(note.created_at)}">${escapeHtml(time)}</time>
-            </div>`;
-        
-        if (notesState.editing && notesState.editing.noteId === note.note_id) {
+
+    // General notes, newest first like a notebook (the writing box sits above)
+    const general = [...loose].reverse();
+    document.getElementById('notes-general-heading').hidden = general.length === 0;
+    document.getElementById('notes-list').innerHTML = general
+        .map(n => noteItemHTML(n, { showChip: associationToValue(n.association) !== 'general' }))
+        .join('');
+
+    // Index of pinned notes, in page order
+    const pinned = anchors.flatMap(anchor => byAnchor.get(anchor) || []);
+    document.getElementById('notes-index').innerHTML = pinned.length
+        ? pinned.map(note => {
+            const value = associationToValue(note.association);
+            const label = associationLabel(note.association);
+            const assocType = note.association.type;
+            const chipClass = assocType === 'question' || assocType === 'topic' ? 'note-chip note-chip--question' : 'note-chip';
             return `
-                <li class="note-item">
-                    ${meta}
-                    <label for="note-edit-${id}" class="visually-hidden">Edit note</label>
-                    <textarea id="note-edit-${id}" class="note-textarea note-edit-text" rows="4" maxlength="5000">${escapeHtml(notesState.editing.content)}</textarea>
-                    <div class="note-edit-association">
-                        <label for="note-edit-assoc-${id}">Related to</label>
-                        <select id="note-edit-assoc-${id}" class="note-association-select note-edit-select"></select>
-                    </div>
-                    <div class="note-actions">
-                        <button type="button" class="btn btn-primary" data-action="save-edit" data-note-id="${id}"
-                            ${notesState.editing.content.trim() ? '' : 'disabled'}>Save</button>
-                        <button type="button" class="btn btn-secondary" data-action="cancel-edit" data-note-id="${id}">Cancel</button>
-                    </div>
+                <li>
+                    <button type="button" class="notes-index-btn" data-note-show="${escapeAttr(note.note_id)}">
+                        <span class="${chipClass}" title="${escapeAttr(label)}">${escapeHtml(anchorShortLabel(value))}</span>
+                        <span class="notes-index-excerpt">${escapeHtml(note.content.replace(/\s+/g, ' '))}</span>
+                        <span class="notes-index-go" aria-hidden="true">Show ↑</span>
+                        <span class="visually-hidden">, in ${escapeHtml(label)}</span>
+                    </button>
                 </li>`;
-        }
-        
-        const actions = notesState.confirmingDelete === note.note_id
-            ? `<div class="note-confirm" role="group" aria-label="Confirm delete">
-                    <p>Delete this note? This can't be undone.</p>
-                    <button type="button" class="btn btn-danger" data-action="confirm-delete" data-note-id="${id}">Delete</button>
-                    <button type="button" class="btn btn-secondary" data-action="cancel-delete" data-note-id="${id}">Keep note</button>
-               </div>`
-            : `<div class="note-actions">
-                    <button type="button" class="btn btn-secondary" data-action="edit" data-note-id="${id}" aria-label="Edit note: ${excerpt}">Edit</button>
-                    <button type="button" class="btn btn-secondary" data-action="delete" data-note-id="${id}" aria-label="Delete note: ${excerpt}">Delete</button>
-               </div>`;
-        
-        return `
-            <li class="note-item">
-                ${meta}
-                <p class="note-content">${escapeHtml(note.content)}</p>
-                ${actions}
-            </li>`;
-    }).join('');
-    
-    if (notesState.editing) {
-        const select = list.querySelector('.note-edit-select');
-        if (select) fillAssociationSelect(select, notesState.editing.association);
-    }
-    
+        }).join('')
+        : '<li class="notes-index-empty">No pinned notes yet. Use the note button on any section above to write one there.</li>';
+
+    // "Move to" picker for the note being moved
+    const host = section.querySelector('.note-move-picker');
+    editNotePicker = host && notesState.editing ? createAssociationPicker(host, {
+        value: notesState.editing.association,
+        labelledBy: host.dataset.labelledBy,
+        onChange: (value) => { if (notesState.editing) notesState.editing.association = value; }
+    }) : null;
+
     if (focusSelector) {
-        const target = list.querySelector(focusSelector);
-        if (target) target.focus();
+        const target = section.querySelector(focusSelector);
+        if (target) {
+            target.focus();
+            if (target.tagName === 'TEXTAREA') target.setSelectionRange(target.value.length, target.value.length);
+        }
     }
 }

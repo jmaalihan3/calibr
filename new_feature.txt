@@ -1,94 +1,125 @@
-Implement a persistent user statistics, allowing users to monitor assessment performance and metacognitive calibration over time.
-## Dashboard Statistics
+# Implement General-Purpose Assessment Notes in StatCal
 
-Display five cumulative statistics across all completed assessments:
+Implement a **general-purpose note editor with optional associations to assessment results** in StatCal's existing Results page.
 
-1. **Brier Score:** Mean squared difference between confidence (0–1) and correctness (0 or 1). Lower is better.
-2. **Calibration Bias:** Average confidence minus answer accuracy, expressed in percentage points. Positive indicates overconfidence; negative indicates underconfidence.
-3. **Answer Accuracy:** Percentage of correctly answered questions.
-4. **Average Confidence:** Mean reported confidence (0–100%).
-5. **Assessments Completed:** Total number of completed assessments.
+The goal is to let students record observations, misconceptions, questions, and study ideas while reviewing their assessment feedback. Notes should optionally reference a specific question or performance metric without requiring users to select an association before writing.
 
-Calculate cumulative metrics using all valid question-level responses, weighted equally by question rather than averaging assessment-level metrics.
+## 1. Notes Interface
 
-## 3. Longitudinal Tracking
+Add a section titled **"My Assessment Notes"** near the bottom of the Results page.
 
-Implement historical charts showing statistics across completed assessments.
+The interface should include:
 
-- **Calibration:** Brier score and calibration bias.
-- **Performance:** Answer accuracy and average confidence.
-- Use assessment completion dates or chronological assessment numbers on the horizontal axis.
-- Clearly label axes, units, and metrics.
-- Provide a simple way to switch between calibration and performance charts.
+- A general-purpose, multiline text editor.
+- A placeholder such as: "What did you notice about your results? What concepts would you like to revisit?"
+- An optional **"Related to"** selector beneath the text field.
+- An **"Add Note"** button.
+- A list of previously saved notes for the current assessment.
 
-## 4. Assessment History
+Match StatCal's existing styling, component conventions, and responsive layout.
 
-Display a chronological table of completed assessments, showing:
+Keep the interface lightweight and unobtrusive.
 
-- Assessment name and completion date
-- Answer accuracy
-- Average confidence
-- Brier score
-- Calibration bias
+## 2. Optional Result Associations
 
-Each assessment should link to its existing results page, including question-level feedback.
+The "Related to" selector should allow users to associate a note with one of the following:
 
-Display the most recent assessments first.
+- **General Assessment** (default)
+- **Overall Accuracy**
+- **Confidence & Calibration**
+- **Individual Questions** (Question 1, Question 2, etc.)
 
-## 5. Persistence and Backend
+Populate question options dynamically from the current assessment results.
 
-Inspect the existing database schema and assessment submission workflow before modifying anything.
+Where possible, display a short question description alongside its number to help users identify it.
 
-- Reuse existing persisted assessment and question-response data wherever possible.
-- Ensure completed assessments retain their question-level correctness, confidence ratings, identifiers, and completion timestamps.
-- Associate records with the existing user or participant identifier.
-- Create or modify database tables only where necessary.
-- Implement REST API endpoints for cumulative statistics, historical trends, and assessment history.
-- Exclude incomplete assessments from statistics.
-- Avoid double-counting submissions or attempts.
-- Preserve compatibility with both SQLite and PostgreSQL.
+Each note should have **at most one association**. Users must be able to change or remove associations later.
 
-Derive aggregate statistics from persisted question-level data. Avoid storing redundant cumulative statistics unless necessary for performance.
+Do not implement multiple tags or associations per note at this stage.
 
-## 6. Frontend Design
+## 3. Note Management
 
-Create a dedicated **My Statistics** dashboard accessible from the existing application navigation.
+Users should be able to:
 
-Organize it into three sections:
+- Create multiple notes per assessment.
+- Save notes without selecting a specific result association.
+- View saved notes along with their associations.
+- Edit existing notes, including their text and association.
+- Delete notes, with appropriate safeguards against accidental deletion.
+- Revisit an assessment and retrieve previously saved notes.
 
-1. **Overview:** Five summary statistics displayed in compact cards.
-2. **Performance History:** Interactive or switchable charts showing longitudinal trends.
-3. **Assessment History:** Chronological table with links to individual results.
+Disable the Add Note button when the editor is empty or contains only whitespace.
 
-Include concise explanations of Brier score and calibration bias, using tooltips or short descriptions.
+Display brief confirmation or error messages when notes are saved, updated, or deleted.
 
-Handle users with no completed assessments gracefully.
+## 4. Data Persistence
 
-## 7. Testing and Validation
+Persist notes using the application's existing database and backend patterns.
 
-Add tests verifying:
+Each note should contain:
 
-- Correct Brier score, bias, accuracy, and average confidence calculations.
-- Correct aggregation across assessments with different numbers of questions.
-- Correct handling of incomplete assessments and missing or invalid data.
-- Correct chronological ordering.
-- Correct persistence across application restarts.
-- No duplicate counting of completed assessment submissions.
-- Compatibility with SQLite and PostgreSQL.
+```json
+{
+  "note_id": "note_001",
+  "assessment_attempt_id": "attempt_001",
+  "content": "I confused independent and mutually exclusive events.",
+  "association": {
+    "type": "question",
+    "id": "question_004"
+  },
+  "created_at": "2026-11-18T08:00:00Z",
+  "updated_at": "2026-11-18T08:05:00Z"
+}
+```
 
-## 8. Implementation Constraints
+Supported association types should include `general`, `question`, `accuracy`, and `calibration`.
 
-- Do not modify existing assessment behavior or feedback unnecessarily.
-- Preserve existing data and functionality.
-- Prefer minimal, maintainable changes.
+For general notes, use `{"type": "general", "id": null}`.
 
-## 9. Expected Workflow
+Ensure question associations use stable question identifiers rather than question positions alone. Validate that associated questions belong to the corresponding assessment attempt.
 
-1. Inspect the existing codebase, database schema, and assessment results implementation.
-2. Identify existing functionality that can be reused.
-3. Briefly describe the proposed changes and affected files.
-4. Implement the backend, frontend, and tests.
-5. Run relevant tests and report results.
-6. Summarize modified files, new endpoints, database changes, and any remaining limitations.
+Keep user-generated notes separate from the existing assessment question JSON files.
 
-**Primary objective:** Deliver a functional, persistent, and visually consistent Phase 1 statistics dashboard with minimal architectural changes.
+## 5. User Experience
+
+- Notes are entirely optional and must not block assessment completion or results viewing.
+- Users should be able to start writing immediately without selecting an association.
+- Display a clear association label or chip on each saved note.
+- Allow users to change the association without rewriting the note.
+- Preserve unsaved editor content during ordinary interactions within the Results page.
+- Support desktop and mobile layouts.
+- Provide accessible labels and keyboard navigation.
+
+**Do not implement drag-and-drop** in this initial version. Use a conventional dropdown or selector for associating notes with results.
+
+## 6. Integration with Existing Results
+
+Integrate the notes feature without disrupting existing StatCal functionality, including:
+
+- Assessment accuracy and performance summaries.
+- Confidence and calibration metrics, including Brier score and bias.
+- Individual question results and answer explanations.
+- Existing post-assessment reflection prompts, if implemented.
+
+The notes feature should complement structured reflection prompts rather than replace them.
+
+Do not add AI-generated note feedback, automatic study recommendations, or a separate notes dashboard at this stage.
+
+## 7. Implementation Guidelines
+
+Before making changes:
+
+1. Inspect the existing Results page, data models, API routes, and database structure.
+2. Identify reusable UI components and established persistence patterns.
+3. Implement the smallest maintainable solution consistent with the existing architecture.
+4. Avoid unnecessary dependencies or unrelated refactoring.
+5. Add or update tests for note creation, retrieval, editing, deletion, association changes, and invalid submissions.
+6. Verify that notes remain associated with the correct assessment attempt when users revisit results or retake an assessment.
+
+## Expected Outcome
+
+Students should be able to write notes freely while reviewing assessment feedback and optionally associate those notes with specific results.
+
+The interface should encourage **self-explanation, identification of misconceptions, and metacognitive monitoring** without imposing a rigid reflection structure.
+
+After implementation, summarize the components and files changed, the persistence mechanism, and any relevant design decisions or limitations.

@@ -3,8 +3,8 @@ Tests for assessment notes on exam results.
 
 Covers:
 - Creating, listing, editing and deleting notes
-- Optional associations (general / accuracy / calibration / question) and changing them
-- Invalid submissions (empty, whitespace, bad type, foreign question, unsubmitted exam)
+- Optional associations (general / accuracy / calibration / topic / question) and changing them
+- Invalid submissions (empty, whitespace, bad type, foreign topic or question, unsubmitted exam)
 - Notes staying with the right attempt across revisits and retakes
 - Ownership: another user can't see or change a user's notes
 - Persistence across a re-initialised database (app restart)
@@ -42,9 +42,12 @@ def client():
         os.remove(TEST_DB)
 
 
-def _completed_exam(client, num_questions=3):
+def _completed_exam(client, num_questions=3, units=None):
     """Start and submit an exam; returns (exam_id, [question_id, ...])."""
-    exam = client.post("/api/exams/start", json={"num_questions": num_questions}).json()
+    payload = {"num_questions": num_questions}
+    if units is not None:
+        payload["units"] = units
+    exam = client.post("/api/exams/start", json=payload).json()
     question_ids = [q["id"] for q in exam["questions"]]
     answers = {str(qid): 0 for qid in question_ids}
     confidence = {str(qid): 60 for qid in question_ids}
@@ -101,6 +104,60 @@ def test_create_note_with_question_association(client):
     assert response.status_code == 201
     # Stored with the question's stable id (as a string), not its position
     assert response.json()["association"] == {"type": "question", "id": str(question_ids[1])}
+
+
+def _two_units(client):
+    units = [t["unit"] for t in client.get("/api/exams/topics").json()["topics"]]
+    if len(units) < 2:
+        pytest.skip("question bank has fewer than two units")
+    return units[0], units[1]
+
+
+def test_create_note_with_topic_association(client):
+    unit, _ = _two_units(client)
+    exam_id, _ = _completed_exam(client, units=[unit])
+    response = client.post(f"/api/exams/{exam_id}/notes", json={
+        "content": "Mixing up joint and conditional frequencies.",
+        "association": {"type": "topic", "id": unit},
+    })
+    assert response.status_code == 201
+    assert response.json()["association"] == {"type": "topic", "id": unit}
+    listed = client.get(f"/api/exams/{exam_id}/notes").json()["notes"]
+    assert listed[0]["association"] == {"type": "topic", "id": unit}
+
+
+def test_topic_association_accepts_numeric_unit(client):
+    unit, _ = _two_units(client)
+    if not unit.isdigit():
+        pytest.skip("unit is not numeric")
+    exam_id, _ = _completed_exam(client, units=[unit])
+    response = client.post(f"/api/exams/{exam_id}/notes",
+                           json={"content": "x", "association": {"type": "topic", "id": int(unit)}})
+    assert response.status_code == 201
+    assert response.json()["association"] == {"type": "topic", "id": unit}
+
+
+def test_topic_not_in_exam_rejected(client):
+    unit, other = _two_units(client)
+    exam_id, _ = _completed_exam(client, units=[unit])
+    response = client.post(f"/api/exams/{exam_id}/notes",
+                           json={"content": "x", "association": {"type": "topic", "id": other}})
+    assert response.status_code == 400
+    assert "not part of this exam" in response.json()["detail"]
+
+
+def test_change_association_between_topic_and_question(client):
+    unit, _ = _two_units(client)
+    exam_id, question_ids = _completed_exam(client, units=[unit])
+    note = client.post(f"/api/exams/{exam_id}/notes", json={
+        "content": "keep me", "association": {"type": "topic", "id": unit}}).json()
+    url = f"/api/exams/{exam_id}/notes/{note['note_id']}"
+
+    to_question = client.patch(url, json={"association": {"type": "question", "id": question_ids[0]}})
+    assert to_question.json()["association"] == {"type": "question", "id": str(question_ids[0])}
+    back_to_topic = client.patch(url, json={"association": {"type": "topic", "id": unit}})
+    assert back_to_topic.json()["association"] == {"type": "topic", "id": unit}
+    assert back_to_topic.json()["content"] == "keep me"
 
 
 def test_list_notes_returns_multiple_in_creation_order(client):
@@ -221,7 +278,7 @@ def test_overlong_note_rejected(client):
 def test_unknown_association_type_rejected(client):
     exam_id, _ = _completed_exam(client)
     response = client.post(f"/api/exams/{exam_id}/notes",
-                           json={"content": "x", "association": {"type": "topic"}})
+                           json={"content": "x", "association": {"type": "chapter"}})
     assert response.status_code == 422
 
 
@@ -230,6 +287,9 @@ def test_unknown_association_type_rejected(client):
     {"type": "question", "id": "abc"},      # not an id
     {"type": "question", "id": 999999},     # not in this exam
     {"type": "accuracy", "id": "1"},        # metric associations take no id
+    {"type": "topic"},                      # topic needs its unit
+    {"type": "topic", "id": "  "},          # blank unit
+    {"type": "topic", "id": "no-such-unit"},  # not in this exam
 ])
 def test_invalid_association_rejected(client, assoc):
     exam_id, _ = _completed_exam(client)
