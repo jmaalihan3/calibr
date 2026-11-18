@@ -882,7 +882,7 @@ function renderResults(data) {
             htmlContent += `
                 <details class="question-card">
                     <summary class="question-header">
-                        <span class="result-mark ${result.is_correct ? 'is-correct' : 'is-incorrect'}" aria-hidden="true">${result.is_correct ? '✓' : '✗'}</span>
+                        <span class="result-mark ${result.is_correct ? 'is-correct' : 'is-incorrect'}" aria-hidden="true">${result.is_correct ? RESULT_CHECK_SVG : RESULT_CROSS_SVG}</span>
                         <span class="question-title"><span class="question-num">Q${questionNum}</span> ${title}<span class="visually-hidden">, ${result.is_correct ? 'correct' : 'incorrect'}</span>${confidentMiss ? '<span class="confident-miss">Confident miss</span>' : ''}</span>
                         <span class="question-confidence">${hasQConfidence ? `${result.confidence}% sure` : ''}</span>
                         ${notePinButtonHTML(questionAnchor, { small: true })}
@@ -915,6 +915,12 @@ function renderResults(data) {
     // Notes are independent of the results above: a failure here never blocks them
     loadNotesForResults(data);
 }
+
+
+// Correct/incorrect marks, drawn so they look the same on every device
+// (the ✓/✗ characters vary by font and can render as emoji on some phones)
+const RESULT_CHECK_SVG = '<svg viewBox="0 0 16 16" focusable="false"><path d="M3 8.5l3.2 3L13 4.5"/></svg>';
+const RESULT_CROSS_SVG = '<svg viewBox="0 0 16 16" focusable="false"><path d="M4 4l8 8M12 4l-8 8"/></svg>';
 
 
 /**

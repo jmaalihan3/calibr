@@ -1836,7 +1836,8 @@ input[type="radio"], input[type="range"] { accent-color: var(--studio-forest); }
 .question-card > summary.question-header:hover { background: var(--res-hover); }
 .question-card > summary:focus-visible, .unit-section > summary:focus-visible { outline: 2px solid var(--studio-forest); outline-offset: 2px; }
 .question-header .note-pin-btn { margin: 0; }
-.result-mark { font-weight: 700; text-align: center; }
+.result-mark { display: grid; place-items: center; }
+.result-mark svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 .result-mark.is-correct { color: var(--res-good); }
 .result-mark.is-incorrect { color: var(--res-bad); }
 .question-title { min-width: 0; font-size: 0.95rem; font-weight: 400; color: var(--studio-ink); }
