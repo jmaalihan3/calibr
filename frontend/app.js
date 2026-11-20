@@ -95,17 +95,25 @@ function init() {
         showSection('home-section');
     });
     
-    // Confidence modal: Slider and confirm button
-    const slider = document.getElementById('confidence-slider');
-    const valueDisplay = document.getElementById('confidence-value-display');
+    // Confidence panel: slider and number box stay in sync; Confirm validates
+    setupConfidenceInputs();
+    document.getElementById('confirm-confidence-btn').addEventListener('click', confirmConfidence);
     
-    slider.addEventListener('input', (e) => {
-        valueDisplay.textContent = `${e.target.value}%`;
+    // Answer choices: a click anywhere on an option row selects it
+    document.getElementById('options-list').addEventListener('click', (e) => {
+        const row = e.target.closest('.option');
+        if (row && e.target === row) row.querySelector('input[type="radio"]').click();
     });
     
-    document.getElementById('confirm-confidence-btn').addEventListener('click', () => {
-        const confidenceValue = parseInt(slider.value);
-        handleConfidence(confidenceValue);
+    // History list: each attempt is a button
+    document.getElementById('history-list').addEventListener('click', (e) => {
+        const item = e.target.closest('[data-exam-id]');
+        if (item) viewExamResults(Number(item.dataset.examId));
+    });
+    
+    // Logout (rendered into the header by updateAuthStatus)
+    document.getElementById('auth-status').addEventListener('click', (e) => {
+        if (e.target.closest('[data-logout]')) handleLogout();
     });
     
     // Prediction panel: Slider and confirm button
@@ -133,19 +141,60 @@ function init() {
 }
 
 
+const SECTION_TITLES = {
+    'login-section': 'Login',
+    'register-section': 'Register',
+    'home-section': 'Practice',
+    'history-section': 'Exam history',
+    'exam-section': 'Exam',
+    'results-section': 'Exam results'
+};
+
 /**
  * Show a specific section and hide others.
+ * Updates the page title and, unless moveFocus is false, moves keyboard focus
+ * to the section's heading so screen reader and keyboard users land on the
+ * new content instead of a button that just disappeared.
  * 
  * @param {string} sectionId - ID of section to show (home-section, exam-section, results-section)
+ * @param {boolean} [moveFocus=true]
  */
-function showSection(sectionId) {
+function showSection(sectionId, moveFocus = true) {
     // Hide all sections
     document.querySelectorAll('.section').forEach(section => {
         section.classList.remove('active');
     });
     
     // Show target section
-    document.getElementById(sectionId).classList.add('active');
+    const section = document.getElementById(sectionId);
+    section.classList.add('active');
+    document.title = `${SECTION_TITLES[sectionId] || 'Study Studio'} | Calibr Study Studio`;
+    
+    if (moveFocus) {
+        const heading = section.querySelector('h2');
+        if (heading) focusElement(heading);
+    }
+}
+
+
+/**
+ * Move focus to an element that is not normally focusable (a heading or panel).
+ */
+function focusElement(el) {
+    if (!el) return;
+    if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '-1');
+    el.focus();
+}
+
+
+/**
+ * Announce a short message to screen readers without moving focus.
+ */
+function announceExamStatus(message) {
+    const live = document.getElementById('exam-status');
+    live.textContent = '';
+    // A fresh text node after clearing makes repeated messages announce again
+    setTimeout(() => { live.textContent = message; }, 50);
 }
 
 
@@ -212,7 +261,7 @@ function updateStartButton() {
     const startBtn = document.getElementById('start-btn');
     startBtn.disabled = noneSelected;
     startBtn.textContent = 'Start Exam';
-    document.getElementById('topic-hint').hidden = !noneSelected;
+    document.getElementById('topic-hint').textContent = noneSelected ? 'Choose at least one topic to start.' : '';
 }
 
 
@@ -272,7 +321,7 @@ async function startExam() {
         hidePredictionPanel();
         
         // Ask for per-topic predictions before the first question
-        showSection('exam-section');
+        showSection('exam-section', false);
         showTopicPredictionPanel();
         
     } catch (error) {
@@ -345,10 +394,11 @@ function showTopicPredictionPanel() {
         
         const value = document.createElement('span');
         value.className = 'topic-prediction-value';
-        value.setAttribute('aria-live', 'polite');
+        value.setAttribute('aria-hidden', 'true'); // the slider's aria-valuetext says the same
         const updateValue = () => {
             const v = parseInt(slider.value);
             value.textContent = `${v} of ${topic.count} (${Math.round(v / topic.count * 100)}%)`;
+            slider.setAttribute('aria-valuetext', `${v} of ${topic.count} correct`);
         };
         slider.addEventListener('input', updateValue);
         updateValue();
@@ -427,6 +477,7 @@ async function confirmTopicPredictions() {
         state.topicPredictions = predictions;
         hideTopicPredictionPanel();
         renderQuestion();
+        focusElement(document.getElementById('question-text'));
     } catch (error) {
         console.error('Error saving topic predictions:', error);
         showError(`Couldn't save your predictions (${error.message}). Please try again.`);
@@ -458,9 +509,12 @@ function renderQuestion() {
     // Update question text
     document.getElementById('question-text').innerHTML = question.question_text;
     
-    // Render options
-    const optionsContainer = document.getElementById('options-container');
+    // Render options (inside the fieldset; the legend names the group)
+    const optionsContainer = document.getElementById('options-list');
     optionsContainer.innerHTML = '';
+    document.getElementById('options-legend').textContent =
+        `Answer choices for question ${questionNumber} of ${totalQuestions}`;
+    document.getElementById('options-container').removeAttribute('aria-describedby');
     
     question.options.forEach((option, index) => {
         const optionDiv = document.createElement('div');
@@ -485,8 +539,8 @@ function renderQuestion() {
         label.htmlFor = `option-${index}`;
         label.innerHTML = option;
         
-        // Add event listener for selection
-        optionDiv.addEventListener('click', () => selectOption(index));
+        // Selection by mouse, touch or keyboard (Space / arrow keys) all fire 'change'
+        radio.addEventListener('change', () => selectOption(index));
         
         optionDiv.appendChild(radio);
         optionDiv.appendChild(label);
@@ -541,6 +595,11 @@ function selectOption(optionIndex) {
         }
     });
     
+    document.getElementById('options-container').removeAttribute('aria-describedby');
+    if (document.getElementById('error-message').style.display !== 'none') {
+        document.getElementById('error-message').style.display = 'none';
+    }
+    
     // Show confidence modal if not already answered
     if (state.userConfidence[question.id] === undefined) {
         showConfidenceModal(optionIndex);
@@ -549,27 +608,43 @@ function selectOption(optionIndex) {
 
 
 /**
+ * Validation helper: report what is missing on the current question and put
+ * focus on the control that fixes it.
+ *
+ * @returns {boolean} true if the question has an answer and a confidence
+ */
+function validateCurrentQuestion(action) {
+    const question = state.questions[state.currentQuestionIndex];
+    if (state.userAnswers[question.id] === undefined) {
+        showError(`Please select an answer before ${action}. Choose one of the answer choices above.`);
+        const fieldset = document.getElementById('options-container');
+        fieldset.setAttribute('aria-describedby', 'error-message');
+        const first = fieldset.querySelector('input[type="radio"]');
+        if (first) first.focus();
+        return false;
+    }
+    if (state.userConfidence[question.id] === undefined) {
+        showError(`Please indicate your confidence level before ${action}. Enter a number from 0 to 100 or use the slider.`);
+        if (!state.pendingConfidence) showConfidenceModal(state.userAnswers[question.id]);
+        document.getElementById('confidence-number').focus();
+        return false;
+    }
+    return true;
+}
+
+
+/**
  * Navigate to the next question.
  * Validates that an answer and confidence are selected.
  */
 function nextQuestion() {
-    const question = state.questions[state.currentQuestionIndex];
+    // Validate that an answer and a confidence are recorded
+    if (!validateCurrentQuestion('continuing')) return;
     
-    // Validate that an answer is selected
-    if (state.userAnswers[question.id] === undefined) {
-        showError('Please select an answer before continuing.');
-        return;
-    }
-    
-    // Validate that confidence is recorded
-    if (state.userConfidence[question.id] === undefined) {
-        showError('Please indicate your confidence level before continuing.');
-        return;
-    }
-    
-    // Move to next question
+    // Move to next question; focus its text so it is read out next
     state.currentQuestionIndex++;
     renderQuestion();
+    focusElement(document.getElementById('question-text'));
 }
 
 
@@ -578,19 +653,8 @@ function nextQuestion() {
  * The actual submission happens in sendSubmission() once the prediction is confirmed.
  */
 function submitExam() {
-    const question = state.questions[state.currentQuestionIndex];
-    
-    // Validate that last answer is selected
-    if (state.userAnswers[question.id] === undefined) {
-        showError('Please select an answer before submitting.');
-        return;
-    }
-    
-    // Validate that confidence is recorded
-    if (state.userConfidence[question.id] === undefined) {
-        showError('Please indicate your confidence level before submitting.');
-        return;
-    }
+    // Validate that the last answer and its confidence are recorded
+    if (!validateCurrentQuestion('submitting')) return;
     
     showPredictionPanel();
 }
@@ -645,6 +709,7 @@ function updatePredictionDisplay(value) {
     const total = state.questions.length;
     const pct = total > 0 ? Math.round(value / total * 100) : 0;
     document.getElementById('prediction-value-display').textContent = `${value} of ${total} (${pct}%)`;
+    document.getElementById('prediction-slider').setAttribute('aria-valuetext', `${value} of ${total} correct`);
 }
 
 
@@ -808,7 +873,7 @@ function renderResults(data) {
         calibrationHTML = `
             <div class="calib">
                 <div class="result-section-head">
-                    <p class="result-label">Calibration</p>
+                    <h3 class="result-label">Calibration</h3>
                     ${notePinButtonHTML('calibration')}
                 </div>
                 ${items ? `<div class="calib-grid">${items}</div>` : ''}
@@ -822,6 +887,8 @@ function renderResults(data) {
     }
 
     document.getElementById('score-summary').innerHTML = `
+        <h3 class="visually-hidden">Summary</h3>
+        <p class="results-plain">${escapeHtml(plainLanguageSummary(data, accuracy, avgConfidence))}</p>
         <div class="result-stats" style="--stat-count: ${stats.length};">${stats.join('')}</div>
         ${plotRows.length ? dotPlotHTML(plotRows, accuracy) : ''}
         ${noteSlotHTML('accuracy', 'Add a note about your score')}
@@ -854,7 +921,7 @@ function renderResults(data) {
     ].join(' · ');
 
     // --- Topics: collapsed rows that can be compared without opening ---
-    let htmlContent = '<p class="result-label results-topics-label">By topic</p><div class="results-topics">';
+    let htmlContent = '<h3 class="result-label results-topics-label">By topic</h3><div class="results-topics">';
 
     sortedUnits.forEach(unit => {
         const unitData = resultsByUnit[unit];
@@ -883,7 +950,7 @@ function renderResults(data) {
                     <span class="unit-bar" aria-hidden="true"><span style="width: ${unitAccuracy}%;"></span></span>
                     <span class="unit-score">${unitCorrect}/${unitTotal}<span class="visually-hidden"> correct</span></span>
                     ${topicPredictionChipHTML(topicPredictionsByUnit[unit])}
-                    ${topicAnchor ? notePinButtonHTML(topicAnchor) : ''}
+                    ${topicAnchor ? notePinButtonHTML(topicAnchor, { inSummary: true }) : ''}
                     <span class="unit-chevron" aria-hidden="true">▾</span>
                 </summary>
                 <div class="unit-details">
@@ -905,7 +972,7 @@ function renderResults(data) {
                         <span class="result-mark ${result.is_correct ? 'is-correct' : 'is-incorrect'}" aria-hidden="true">${result.is_correct ? RESULT_CHECK_SVG : RESULT_CROSS_SVG}</span>
                         <span class="question-title"><span class="question-num">Q${questionNum}</span> ${title}<span class="visually-hidden">, ${result.is_correct ? 'correct' : 'incorrect'}</span>${confidentMiss ? '<span class="confident-miss">Confident miss</span>' : ''}</span>
                         <span class="question-confidence">${hasQConfidence ? `${result.confidence}% sure` : ''}</span>
-                        ${notePinButtonHTML(questionAnchor, { small: true })}
+                        ${notePinButtonHTML(questionAnchor, { small: true, inSummary: true })}
                     </summary>
                     <div class="question-content">
                         ${questionFeedbackHTML(result)}
@@ -996,6 +1063,27 @@ function escapeHtml(text) {
     const div = document.createElement('div');
     div.textContent = text == null ? '' : String(text);
     return div.innerHTML;
+}
+
+
+/**
+ * One or two plain sentences relating confidence to performance, built from the
+ * same numbers and verdicts shown on the page (no new calculations).
+ */
+function plainLanguageSummary(data, accuracy, avgConfidence) {
+    const parts = [`You answered ${data.score} of ${data.total} questions correctly (${formatPct(accuracy)}%).`];
+    if (avgConfidence !== null) {
+        const gap = avgConfidence - accuracy;
+        const rounded = Math.round(gap);
+        const relation = rounded === 0
+            ? 'the same as your accuracy'
+            : `${Math.abs(rounded)} percentage points ${rounded > 0 ? 'higher' : 'lower'} than your accuracy`;
+        parts.push(`Your average confidence was ${formatPct(avgConfidence)}%, ${relation}: ${calibrationVerdict(gap).label.toLowerCase()}.`);
+    }
+    if (data.brier_score !== null && data.brier_score !== undefined) {
+        parts.push(`Your Brier score was ${data.brier_score.toFixed(2)} (${brierVerdict(data.brier_score).label.toLowerCase()}; 0 is perfect, lower is better).`);
+    }
+    return parts.join(' ');
 }
 
 
@@ -1128,14 +1216,101 @@ function showConfidenceModal(selectedOptionIndex) {
     document.getElementById('confidence-progress').textContent = 
         `Question ${questionNumber} of ${totalQuestions}${unitInfo}`;
     
-    // Reset slider to 50%
-    const slider = document.getElementById('confidence-slider');
-    slider.value = 50;
-    document.getElementById('confidence-value-display').textContent = '50%';
+    // Start with no value: a preset (e.g. 50%) would anchor the student's estimate
+    setConfidenceDraft(null);
+    clearConfidenceError();
     
-    // Show modal
+    // Show modal (it follows the answer choices, so Tab reaches it next)
+    const wasOpen = state.pendingConfidence;
     document.getElementById('confidence-modal').style.display = 'block';
     state.pendingConfidence = true;
+    if (!wasOpen) announceExamStatus('Answer selected. Next, rate your confidence below the answer choices.');
+}
+
+
+// ----------------------------------------------------------------------------
+// Confidence inputs: a 0–100 slider and a number box that always agree.
+// Neither has a value until the student sets one; both feed the same integer
+// into handleConfidence(), so scoring is identical whichever is used.
+// ----------------------------------------------------------------------------
+
+let confidenceDraft = null; // integer 0..100, or null when not set yet
+
+/** Parse the number box: an integer 0..100, null if empty, NaN if invalid. */
+function parseConfidenceInput(raw) {
+    const text = String(raw).trim();
+    if (text === '') return null;
+    if (!/^\d+$/.test(text)) return NaN;
+    const value = Number(text);
+    return value >= 0 && value <= 100 ? value : NaN;
+}
+
+/** Set (or clear, with null) the confidence shown by both controls. */
+function setConfidenceDraft(value, { from = null } = {}) {
+    const slider = document.getElementById('confidence-slider');
+    const number = document.getElementById('confidence-number');
+    confidenceDraft = value;
+    if (value === null) {
+        slider.classList.add('is-unset');
+        slider.value = 50; // hidden thumb; range inputs can't be empty
+        slider.setAttribute('aria-valuetext', 'Not set');
+        if (from !== 'number') number.value = '';
+    } else {
+        slider.classList.remove('is-unset');
+        if (from !== 'slider') slider.value = value;
+        slider.setAttribute('aria-valuetext', `${value} percent`);
+        if (from !== 'number') number.value = value;
+    }
+}
+
+function showConfidenceError(message) {
+    const error = document.getElementById('confidence-error');
+    error.textContent = message;
+    error.hidden = false;
+    document.getElementById('confidence-number').setAttribute('aria-invalid', 'true');
+}
+
+function clearConfidenceError() {
+    const error = document.getElementById('confidence-error');
+    error.textContent = '';
+    error.hidden = true;
+    document.getElementById('confidence-number').removeAttribute('aria-invalid');
+}
+
+function setupConfidenceInputs() {
+    const slider = document.getElementById('confidence-slider');
+    const number = document.getElementById('confidence-number');
+    slider.addEventListener('input', () => {
+        setConfidenceDraft(parseInt(slider.value, 10), { from: 'slider' });
+        clearConfidenceError();
+    });
+    number.addEventListener('input', () => {
+        const value = parseConfidenceInput(number.value);
+        if (Number.isNaN(value)) return; // keep the last valid value; Confirm explains
+        setConfidenceDraft(value, { from: 'number' });
+        clearConfidenceError();
+    });
+}
+
+/**
+ * Confirm button / Enter: validate, then record the confidence.
+ * Errors are shown next to the number box and focus goes there.
+ */
+function confirmConfidence() {
+    if (!state.pendingConfidence) return;
+    const number = document.getElementById('confidence-number');
+    const typed = parseConfidenceInput(number.value);
+    if (Number.isNaN(typed)) {
+        showConfidenceError('Confidence must be a whole number from 0 to 100.');
+        number.focus();
+        return;
+    }
+    if (confidenceDraft === null) {
+        showConfidenceError('Enter your confidence from 0 to 100, or use the slider, then confirm.');
+        number.focus();
+        return;
+    }
+    handleConfidence(confidenceDraft);
 }
 
 
@@ -1161,6 +1336,13 @@ function handleConfidence(confidence) {
     
     // Hide modal
     hideConfidenceModal();
+    document.getElementById('error-message').style.display = 'none';
+    
+    // The panel's button is gone: continue from the visible Next / Submit button
+    const next = document.getElementById('next-btn');
+    const submit = document.getElementById('submit-btn');
+    (next.style.display !== 'none' ? next : submit).focus();
+    announceExamStatus(`Confidence of ${confidence}% saved.`);
     
     console.log(`Confidence recorded: ${confidence}%`);
 }
@@ -1173,8 +1355,13 @@ function handleConfidence(confidence) {
  * @param {KeyboardEvent} event - Keyboard event
  */
 function handleKeyboardShortcut(event) {
+    // Only Enter, only inside the open panel, and never on a button or link
+    // (those already act on Enter; elsewhere Enter must keep its usual meaning)
+    if (event.key !== 'Enter' || event.target.closest('button, a, summary, textarea')) return;
+    const inPanel = (id) => document.getElementById(id).contains(event.target);
+    
     // Enter confirms the topic predictions when that panel is open
-    if (state.pendingTopicPrediction) {
+    if (state.pendingTopicPrediction && inPanel('topic-prediction-panel')) {
         if (event.key === 'Enter') {
             event.preventDefault();
             confirmTopicPredictions();
@@ -1183,7 +1370,7 @@ function handleKeyboardShortcut(event) {
     }
     
     // Enter confirms the exam-level prediction when that panel is open
-    if (state.pendingPrediction) {
+    if (state.pendingPrediction && inPanel('prediction-panel')) {
         if (event.key === 'Enter') {
             event.preventDefault();
             const predictionValue = parseInt(document.getElementById('prediction-slider').value);
@@ -1193,16 +1380,12 @@ function handleKeyboardShortcut(event) {
     }
     
     // Only handle shortcuts when confidence modal is open
-    if (!state.pendingConfidence) {
+    if (!state.pendingConfidence || !inPanel('confidence-modal')) {
         return;
     }
     
-    if (event.key === 'Enter') {
-        event.preventDefault();
-        const slider = document.getElementById('confidence-slider');
-        const confidenceValue = parseInt(slider.value);
-        handleConfidence(confidenceValue);
-    }
+    event.preventDefault();
+    confirmConfidence();
 }
 
 
@@ -1245,14 +1428,14 @@ async function checkAuthStatus() {
             
             // Update UI
             updateAuthStatus();
-            showSection('home-section');
+            showSection('home-section', false);
         } else {
             // Not authenticated - show login
-            showSection('login-section');
+            showSection('login-section', false);
         }
     } catch (error) {
         console.error('Error checking auth status:', error);
-        showSection('login-section');
+        showSection('login-section', false);
     }
 }
 
@@ -1267,8 +1450,8 @@ function updateAuthStatus() {
     
     if (state.user) {
         authStatus.innerHTML = `
-            <span class="user-email">${state.user.email}</span>
-            <span class="logout-link" onclick="handleLogout()">Logout</span>
+            <span class="user-email">${escapeHtml(state.user.email)}</span>
+            <button type="button" class="logout-link" data-logout>Logout</button>
         `;
         // Show history link on home page
         if (historyLinkContainer) {
@@ -1333,6 +1516,7 @@ async function handleLogin(e) {
             const error = await response.json();
             errorDiv.textContent = error.detail || 'Login failed';
             errorDiv.style.display = 'block';
+            document.getElementById('login-email').focus();
         }
     } catch (error) {
         console.error('Login error:', error);
@@ -1359,10 +1543,14 @@ async function handleRegister(e) {
     
     // Validate passwords match
     if (password !== passwordConfirm) {
-        errorDiv.textContent = 'Passwords do not match';
+        errorDiv.textContent = 'Passwords do not match. Re-enter the same password in Confirm Password.';
         errorDiv.style.display = 'block';
+        const confirmInput = document.getElementById('register-password-confirm');
+        confirmInput.setAttribute('aria-invalid', 'true');
+        confirmInput.focus();
         return;
     }
+    document.getElementById('register-password-confirm').removeAttribute('aria-invalid');
     
     // Disable button
     submitBtn.disabled = true;
@@ -1567,18 +1755,19 @@ function renderHistoryItem(exam) {
     const scoreDisplay = `${exam.score}/${exam.total_questions} (${exam.percentage.toFixed(0)}%)`;
     
     return `
-        <div class="history-item" onclick="viewExamResults(${exam.id})">
-            <div class="history-item-header">
-                <div class="history-item-date">${dateStr}</div>
-                <div class="history-item-score ${scoreClass}">${scoreDisplay}</div>
-            </div>
-            <div class="history-item-details">
+        <button type="button" class="history-item" data-exam-id="${Number(exam.id)}">
+            <span class="history-item-header">
+                <span class="history-item-date">${dateStr}</span>
+                <span class="history-item-score ${scoreClass}"><span class="visually-hidden">Score </span>${scoreDisplay}</span>
+            </span>
+            <span class="history-item-details">
                 <span>${exam.total_questions} questions</span>
                 ${exam.predicted_score !== null && exam.predicted_score !== undefined
-                    ? `<span>•</span><span>Predicted ${exam.predicted_score}/${exam.total_questions}</span>`
+                    ? `<span aria-hidden="true">•</span><span>Predicted ${exam.predicted_score}/${exam.total_questions}</span>`
                     : ''}
-            </div>
-        </div>
+                <span class="visually-hidden">. View results</span>
+            </span>
+        </button>
     `;
 }
 
@@ -1667,9 +1856,10 @@ async function loadPerformanceCharts() {
                 // Set up chart toggle buttons
                 setupChartToggle();
                 
-                // Render both charts
+                // Render both charts, plus the same numbers as a table
                 renderPerformanceChart(trends);
                 renderCalibrationChart(trends);
+                renderChartDataTable(trends);
             } else {
                 // Hide chart section if not enough data
                 chartSection.style.display = 'none';
@@ -1685,7 +1875,10 @@ async function loadPerformanceCharts() {
 /**
  * Set up chart toggle button handlers.
  */
+let chartToggleReady = false;
 function setupChartToggle() {
+    if (chartToggleReady) return; // showHistory() runs on every visit
+    chartToggleReady = true;
     const performanceBtn = document.getElementById('show-performance-chart');
     const calibrationBtn = document.getElementById('show-calibration-chart');
     const performanceContainer = document.getElementById('performance-chart-container');
@@ -1696,6 +1889,8 @@ function setupChartToggle() {
     performanceBtn.addEventListener('click', () => {
         performanceBtn.classList.add('active');
         calibrationBtn.classList.remove('active');
+        performanceBtn.setAttribute('aria-pressed', 'true');
+        calibrationBtn.setAttribute('aria-pressed', 'false');
         performanceContainer.style.display = 'block';
         calibrationContainer.style.display = 'none';
         performanceExplanation.style.display = 'block';
@@ -1705,11 +1900,41 @@ function setupChartToggle() {
     calibrationBtn.addEventListener('click', () => {
         calibrationBtn.classList.add('active');
         performanceBtn.classList.remove('active');
+        calibrationBtn.setAttribute('aria-pressed', 'true');
+        performanceBtn.setAttribute('aria-pressed', 'false');
         calibrationContainer.style.display = 'block';
         performanceContainer.style.display = 'none';
         calibrationExplanation.style.display = 'block';
         performanceExplanation.style.display = 'none';
     });
+}
+
+
+/**
+ * Text alternative for the history charts: one row per exam with every plotted value.
+ */
+function renderChartDataTable(trends) {
+    const fmt = (v, digits) => (v === null || v === undefined ? '—' : Number(v).toFixed(digits));
+    const signed = (v) => (v === null || v === undefined ? '—' : `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(3)}`);
+    const rows = trends.map(t => `
+        <tr>
+            <th scope="row">Exam ${escapeHtml(t.exam_number)}</th>
+            <td>${fmt(t.accuracy, 1)}%</td>
+            <td>${fmt(t.average_confidence, 1)}%</td>
+            <td>${t.predicted_percentage === null || t.predicted_percentage === undefined ? '—' : `${fmt(t.predicted_percentage, 1)}%`}</td>
+            <td>${fmt(t.brier_score, 3)}</td>
+            <td>${signed(t.bias_score)}</td>
+        </tr>`).join('');
+    document.getElementById('chart-data-table').innerHTML = `
+        <table class="results-table">
+            <caption class="visually-hidden">Performance and calibration for each exam, oldest first</caption>
+            <thead><tr>
+                <th scope="col">Exam</th><th scope="col">Accuracy</th><th scope="col">Avg. confidence</th>
+                <th scope="col">Predicted score</th><th scope="col">Brier score (lower is better)</th>
+                <th scope="col">Bias (+ over, − under)</th>
+            </tr></thead>
+            <tbody>${rows}</tbody>
+        </table>`;
 }
 
 
@@ -2470,7 +2695,24 @@ function setNoteStatus(message, isError = false, showNoteId = null) {
             ? `<button type="button" class="note-toast-btn" data-note-show="${escapeAttr(showNoteId)}">Show</button>` : '')
         + `<button type="button" class="note-toast-close" data-note-toast-close aria-label="Dismiss message">×</button>`;
     toast.hidden = false;
-    noteStatusTimer = setTimeout(() => { toast.hidden = true; }, isError ? 10000 : 6000);
+    noteToastDelay = isError ? 10000 : 6000;
+    hideNoteToastLater();
+}
+
+let noteToastDelay = 6000;
+function hideNoteToastLater() {
+    clearTimeout(noteStatusTimer);
+    noteStatusTimer = setTimeout(() => { document.getElementById('note-toast').hidden = true; }, noteToastDelay);
+}
+
+/** The toast never times out while the pointer or keyboard focus is on it (WCAG 2.2.1). */
+function setupNoteToast() {
+    const toast = document.getElementById('note-toast');
+    const pause = () => clearTimeout(noteStatusTimer);
+    toast.addEventListener('mouseenter', pause);
+    toast.addEventListener('focusin', pause);
+    toast.addEventListener('mouseleave', () => { if (!toast.contains(document.activeElement)) hideNoteToastLater(); });
+    toast.addEventListener('focusout', (e) => { if (!toast.contains(e.relatedTarget) && !toast.matches(':hover')) hideNoteToastLater(); });
 }
 
 
@@ -2520,10 +2762,19 @@ let editNotePicker = null;  // "Move to" picker on the note being moved
 const NOTE_ICON_SVG = '<svg class="note-pin-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false">'
     + '<path d="M3 2.5h7l3 3v8H3z"/><path d="M5.5 7h5M5.5 9.5h5M5.5 12h3"/></svg>';
 
-/** Header button for a section's notes; filled in by renderAllNotes(). */
-function notePinButtonHTML(anchor, { small = false } = {}) {
-    return `<button type="button" class="note-pin-btn${small ? ' note-pin-btn--small' : ''}"
-        data-note-pin="${escapeAttr(anchor)}"${small ? ' data-count-only' : ''} hidden></button>`;
+/**
+ * Header button for a section's notes; filled in by renderAllNotes().
+ * Inside a <summary> (topic and question rows) it is a plain note-count badge
+ * instead: a button there would be nested in the summary's own button role and
+ * unreachable for screen readers (WCAG 4.1.2). Expanding the row shows the
+ * notes and its "+ Add a note" control.
+ */
+function notePinButtonHTML(anchor, { small = false, inSummary = false } = {}) {
+    const cls = `note-pin-btn${small ? ' note-pin-btn--small' : ''}`;
+    if (inSummary) {
+        return `<span class="${cls}" data-note-pin="${escapeAttr(anchor)}" data-count-only hidden></span>`;
+    }
+    return `<button type="button" class="${cls}" data-note-pin="${escapeAttr(anchor)}" hidden></button>`;
 }
 
 /** Where a section's notes and its "+ Add a note" row go; filled in by renderAllNotes(). */
@@ -2638,6 +2889,7 @@ function setupNotes() {
     section.addEventListener('click', handleNoteClick);
     section.addEventListener('input', handleNoteInput);
     section.addEventListener('keydown', handleNoteKeydown);
+    setupNoteToast();
 }
 
 
@@ -3108,6 +3360,11 @@ function renderAllNotes(focusSelector) {
         const countText = `${count} note${count === 1 ? '' : 's'}`;
         button.hidden = button.hasAttribute('data-count-only') && count === 0;
         button.classList.toggle('has-notes', count > 0);
+        if (button.tagName !== 'BUTTON') {
+            // Count badge inside a summary: read as part of the row's name
+            button.innerHTML = `${NOTE_ICON_SVG}<span>${countText}</span>`;
+            return;
+        }
         button.innerHTML = `${NOTE_ICON_SVG}<span aria-hidden="true">${count ? countText : '+ Note'}</span>`;
         button.setAttribute('aria-label', count ? `Show ${countText} on ${label}` : `Add a note about ${label}`);
     });

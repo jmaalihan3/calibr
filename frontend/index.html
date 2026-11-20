@@ -33,7 +33,7 @@
             apply();
         })();
     </script>
-    <link rel="stylesheet" href="/styles.css?v=study-studio-17">
+    <link rel="stylesheet" href="/styles.css?v=study-studio-18">
     <script>
         MathJax = {
             tex: {
@@ -51,6 +51,7 @@
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.js"></script>
 </head>
 <body>
+    <a class="skip-link" href="#main-content">Skip to main content</a>
     <div class="studio-layout">
     <aside class="studio-sidebar" aria-label="About Study Studio">
         <div class="studio-brand">Calibr<span>STUDY STUDIO</span></div>
@@ -69,7 +70,7 @@
             <button type="button" data-theme-choice="auto" aria-pressed="false">Auto</button>
         </div>
     </aside>
-    <main class="container" id="main-content">
+    <main class="container" id="main-content" tabindex="-1">
         <header>
             <div class="header-content">
                 <div><p class="eyebrow">YOUR LEARNING WORKSPACE</p><h1>Study Studio</h1></div>
@@ -86,13 +87,13 @@
                 <form id="login-form">
                     <div class="form-group">
                         <label for="login-email">Email</label>
-                        <input type="email" id="login-email" required>
+                        <input type="email" id="login-email" autocomplete="email" aria-describedby="login-error" required>
                     </div>
                     <div class="form-group">
                         <label for="login-password">Password</label>
-                        <input type="password" id="login-password" required>
+                        <input type="password" id="login-password" autocomplete="current-password" aria-describedby="login-error" required>
                     </div>
-                    <div id="login-error" class="error-message" style="display: none;"></div>
+                    <div id="login-error" class="error-message" role="alert" style="display: none;"></div>
                     <button type="submit" class="btn btn-primary">Login</button>
                     <p class="auth-switch">
                         Don't have an account? <a href="#" id="show-register">Register here</a>
@@ -108,12 +109,12 @@
                 <form id="register-form">
                     <div class="form-group">
                         <label for="register-email">Email</label>
-                        <input type="email" id="register-email" required>
+                        <input type="email" id="register-email" autocomplete="email" aria-describedby="register-error" required>
                     </div>
                     <div class="form-group">
                         <label for="register-password">Password</label>
-                        <input type="password" id="register-password" required>
-                        <div class="password-requirements">
+                        <input type="password" id="register-password" autocomplete="new-password" aria-describedby="password-requirements register-error" required>
+                        <div class="password-requirements" id="password-requirements">
                             <p>Password must contain:</p>
                             <ul>
                                 <li>At least 8 characters</li>
@@ -126,9 +127,9 @@
                     </div>
                     <div class="form-group">
                         <label for="register-password-confirm">Confirm Password</label>
-                        <input type="password" id="register-password-confirm" required>
+                        <input type="password" id="register-password-confirm" autocomplete="new-password" aria-describedby="register-error" required>
                     </div>
-                    <div id="register-error" class="error-message" style="display: none;"></div>
+                    <div id="register-error" class="error-message" role="alert" style="display: none;"></div>
                     <button type="submit" class="btn btn-primary">Register</button>
                     <p class="auth-switch">
                         Already have an account? <a href="#" id="show-login">Login here</a>
@@ -149,7 +150,7 @@
                     <div id="topic-options" class="topic-options">
                         <span class="topic-status">Loading topics…</span>
                     </div>
-                    <p id="topic-hint" class="topic-hint" hidden>Choose at least one topic to start.</p>
+                    <p id="topic-hint" class="topic-hint" aria-live="polite"></p>
                 </fieldset>
                 
                 <div style="margin: 20px 0;">
@@ -178,7 +179,7 @@
                     </select>
                 </div>
                 
-                <button id="start-btn" class="btn btn-primary">Start Exam</button>
+                <button id="start-btn" class="btn btn-primary" aria-describedby="topic-hint">Start Exam</button>
                 
 
             </div>
@@ -203,22 +204,22 @@
                     <p class="text-muted" style="margin-bottom: 15px;">Track your progress over time</p>
                     
                     <!-- Chart Toggle -->
-                    <div class="chart-toggle">
-                        <button id="show-performance-chart" class="btn btn-chart active">Performance</button>
-                        <button id="show-calibration-chart" class="btn btn-chart">Calibration</button>
+                    <div class="chart-toggle" role="group" aria-label="Chart to show">
+                        <button type="button" id="show-performance-chart" class="btn btn-chart active" aria-pressed="true" aria-controls="performance-chart-container">Performance</button>
+                        <button type="button" id="show-calibration-chart" class="btn btn-chart" aria-pressed="false" aria-controls="calibration-chart-container">Calibration</button>
                     </div>
                     
                     <!-- Chart Containers -->
                     <div id="performance-chart-container" class="chart-container">
-                        <canvas id="performance-chart"></canvas>
+                        <canvas id="performance-chart" role="img" aria-label="Line chart: answer accuracy, average confidence and predicted score for each exam. The same numbers are in the data table below the charts."></canvas>
                     </div>
                     
                     <div id="calibration-chart-container" class="chart-container chart-container--stacked" style="display: none;">
                         <div class="chart-panel">
-                            <canvas id="calibration-brier-chart"></canvas>
+                            <canvas id="calibration-brier-chart" role="img" aria-label="Line chart: Brier score for each exam, lower is better. The same numbers are in the data table below the charts."></canvas>
                         </div>
                         <div class="chart-panel">
-                            <canvas id="calibration-bias-chart"></canvas>
+                            <canvas id="calibration-bias-chart" role="img" aria-label="Line chart: calibration bias for each exam, above zero is overconfident, below zero is underconfident. The same numbers are in the data table below the charts."></canvas>
                         </div>
                     </div>
                     
@@ -239,6 +240,12 @@
                             </ul>
                         </div>
                     </div>
+
+                    <!-- Text alternative for the charts: every plotted value -->
+                    <details class="chart-data">
+                        <summary>Show chart data as a table</summary>
+                        <div id="chart-data-table" class="chart-data-table"></div>
+                    </details>
                 </div>
                 
                 <!-- Exam History List -->
@@ -273,11 +280,14 @@
                 </div>
                 
                 <div id="question-content">
-                    <h2 id="question-text">Loading question...</h2>
+                    <h2 id="question-text" tabindex="-1">Loading question...</h2>
                     
-                    <div id="options-container">
-                        <!-- Radio button options will be inserted here by JavaScript -->
-                    </div>
+                    <fieldset id="options-container" class="options-fieldset">
+                        <legend id="options-legend" class="visually-hidden">Answer choices</legend>
+                        <div id="options-list">
+                            <!-- Radio button options will be inserted here by JavaScript -->
+                        </div>
+                    </fieldset>
                 </div>
 
                 <!-- Inline confidence panel; existing confirmation handlers are preserved. -->
@@ -289,18 +299,25 @@
 
                         <div class="modal-body">
                             <h3 id="confidence-heading">How likely is your answer to be correct?</h3>
+                            <p id="confidence-instructions" class="confidence-instructions">Your confidence is the probability, from 0% to 100%, that the answer you selected is correct: 0% means you are sure it is wrong, 100% means you are sure it is right. Drag the slider or type a whole number.</p>
 
                             <div class="confidence-slider-container">
-                                <div class="confidence-slider-labels">
+                                <div class="confidence-slider-labels" aria-hidden="true">
                                     <span>0%</span>
                                     <span>50%</span>
                                     <span>100%</span>
                                 </div>
-                                <input type="range" id="confidence-slider" aria-labelledby="confidence-heading" min="0" max="100" step="5" value="50">
+                                <!-- No starting value: the thumb stays hidden until the student sets it (see app.js). -->
+                                <input type="range" id="confidence-slider" class="is-unset" aria-labelledby="confidence-heading" aria-describedby="confidence-instructions" aria-valuetext="Not set" min="0" max="100" step="1" value="50">
                                 <div class="confidence-slider-value">
-                                    <span id="confidence-value-display">50%</span>
+                                    <label for="confidence-number" class="confidence-number-label">Confidence</label>
+                                    <span class="confidence-number-field">
+                                        <input type="number" id="confidence-number" min="0" max="100" step="1" inputmode="numeric" autocomplete="off" aria-describedby="confidence-number-unit confidence-error">
+                                        <span id="confidence-number-unit">%</span>
+                                    </span>
                                 </div>
-                                <button id="confirm-confidence-btn" class="btn btn-primary">Confirm</button>
+                                <p id="confidence-error" class="field-error" hidden></p>
+                                <button type="button" id="confirm-confidence-btn" class="btn btn-primary">Confirm</button>
                             </div>
                         </div>
 
@@ -325,7 +342,7 @@
                                 </div>
                                 <input type="range" id="prediction-slider" aria-labelledby="prediction-heading" min="0" max="5" step="1" value="3">
                                 <div class="confidence-slider-value">
-                                    <span id="prediction-value-display" aria-live="polite">3 of 5 (60%)</span>
+                                    <span id="prediction-value-display">3 of 5 (60%)</span>
                                 </div>
                                 <button id="confirm-prediction-btn" class="btn btn-success">Submit Exam</button>
                             </div>
@@ -338,7 +355,9 @@
                     <button id="submit-btn" class="btn btn-success" style="display: none;">Submit Exam</button>
                 </div>
 
-                <div id="error-message" class="error-message" style="display: none;"></div>
+                <div id="error-message" class="error-message" role="alert" style="display: none;"></div>
+                <!-- Polite announcements for the exam steps (confidence saved, panel shown) -->
+                <p id="exam-status" class="visually-hidden" role="status" aria-live="polite"></p>
             </div>
         </section>
 
@@ -346,7 +365,7 @@
         <section id="results-section" class="section">
             <div class="card">
                 <div class="results-head">
-                    <h2>Exam results</h2>
+                    <h2 id="results-heading">Exam results</h2>
                     <p id="results-meta" class="results-meta"></p>
                 </div>
                 
@@ -416,6 +435,6 @@
     </aside>
     </div>
 
-    <script src="/app.js?v=study-studio-17"></script>
+    <script src="/app.js?v=study-studio-18"></script>
 </body>
 </html>

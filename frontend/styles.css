@@ -27,7 +27,9 @@
     --studio-ink: #24312d;
     --studio-ink-2: #3b4741;
     --studio-muted: #526055;
-    --studio-subtle: #6a776c;
+    --studio-subtle: #5b685d;  /* >= 4.5:1 on every light surface */
+    /* Edges of form controls and slider tracks: >= 3:1 against their surfaces (WCAG 1.4.11) */
+    --studio-input-edge: #78857a;
     /* Lines */
     --studio-line: #c8cbbd;
     --studio-line-soft: #d2d5c9;
@@ -89,6 +91,7 @@
     --studio-ink-2: #d6cebd;
     --studio-muted: #b4ab99;
     --studio-subtle: #a39a88;
+    --studio-input-edge: #7a7466;
     --studio-line: #3b372f;
     --studio-line-soft: #332f29;
     --studio-line-strong: #48443b;
@@ -2012,3 +2015,72 @@ input[type="radio"], input[type="range"] { accent-color: var(--studio-forest); }
     .theme-switch { margin: 0; width: fit-content; }
     .theme-switch button { min-height: 44px; padding: 4px 12px; }
 }
+
+
+/* ==========================================================================
+   Accessibility (WCAG 2.2 AA)
+   ========================================================================== */
+
+/* Skip link: first Tab stop, visible only when focused */
+.skip-link { position: absolute; left: 16px; top: -100px; z-index: 2000; padding: 10px 16px; border-radius: 7px; background: var(--studio-surface); color: var(--studio-forest); font-weight: 600; text-decoration: underline; }
+.skip-link:focus { top: 12px; }
+main:focus { outline: none; }
+
+/* Headings and panels that receive focus programmatically */
+h2[tabindex="-1"]:focus:not(:focus-visible), h3[tabindex="-1"]:focus:not(:focus-visible) { outline: none; }
+
+/* Sidebar: the amber ring is too faint on the green sidebar (1.5:1); use its ink */
+.studio-sidebar :focus-visible { outline-color: var(--studio-sidebar-ink); }
+
+/* Form control edges meet 3:1 non-text contrast */
+.form-group input[type="email"], .form-group input[type="password"], #num-questions, .note-textarea, .assoc-trigger { border-color: var(--studio-input-edge); }
+.option { border-color: var(--studio-input-edge); }
+.option input[type="radio"] { accent-color: var(--studio-forest); }
+
+/* Answer choices: a fieldset that looks like the old plain container */
+.options-fieldset { border: 0; padding: 0; margin: 0 0 30px; min-width: 0; }
+.option label { padding: 2px 0; }
+
+/* Range tracks: an outline so the track's extent is visible at 3:1 */
+#confidence-slider, #prediction-slider, .topic-prediction-slider { border: 1px solid var(--studio-input-edge); }
+
+/* Confidence slider with no value yet: no thumb, so nothing anchors the estimate */
+#confidence-slider.is-unset::-webkit-slider-thumb { opacity: 0; }
+#confidence-slider.is-unset::-moz-range-thumb { opacity: 0; }
+.confidence-instructions { margin: 0 0 16px; max-width: 60ch; color: var(--studio-ink-2) !important; }
+.confidence-slider-value { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.confidence-number-label { font-weight: 600; color: var(--studio-ink); }
+.confidence-number-field { display: inline-flex; align-items: baseline; gap: 6px; font: 2rem Georgia, serif; color: var(--studio-ink); }
+#confidence-number { width: 4.2ch; min-height: 48px; padding: 4px 8px; border: 1px solid var(--studio-input-edge); border-radius: 7px; background: var(--studio-surface); color: var(--studio-ink); font: inherit; text-align: right; -moz-appearance: textfield; }
+#confidence-number::-webkit-inner-spin-button, #confidence-number::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+#confidence-number[aria-invalid="true"] { border: 2px solid var(--studio-bad); }
+.field-error { margin: 4px 0 12px !important; color: var(--studio-bad) !important; font-weight: 600; }
+.field-error::before { content: "⚠ "; }
+
+/* Results: plain-language summary; section labels are now headings */
+.card .results-plain { margin: 0 0 18px; color: var(--studio-ink-2); max-width: 70ch; }
+h3.result-label { font-family: system-ui, sans-serif; }
+
+/* Header logout: a real button styled as the old text link */
+.logout-link { border: 0; background: none; font: inherit; color: var(--studio-forest); text-decoration: underline; cursor: pointer; min-height: 24px; padding: 2px 4px; }
+
+/* History attempts are buttons */
+button.history-item { display: block; width: 100%; text-align: left; font: inherit; color: inherit; margin-bottom: 12px; }
+.history-item-header, .history-item-details { display: flex; }
+
+/* Chart data table (text alternative for the canvases) */
+.chart-data { margin-top: 16px; }
+.chart-data summary { cursor: pointer; font-weight: 600; color: var(--studio-forest); min-height: 24px; }
+.chart-data-table { overflow-x: auto; margin-top: 10px; }
+.chart-data-table table { display: table; width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+.chart-data-table th, .chart-data-table td { padding: 6px 10px; border-bottom: 1px solid var(--studio-line); text-align: right; color: var(--studio-ink); }
+.chart-data-table th[scope="row"], .chart-data-table thead th:first-child { text-align: left; }
+
+/* Keep focused elements clear of the bottom toast when scrolled into view (WCAG 2.4.11) */
+html { scroll-padding-bottom: 96px; }
+
+/* Pressed theme button: the 24% tint left 12.8px text below 4.5:1; invert instead */
+.theme-switch button[aria-pressed="true"] { background: var(--studio-sidebar-ink); color: var(--studio-sidebar); }
+
+/* Links inside sentences are underlined, not told apart by color alone (WCAG 1.4.1) */
+.auth-switch a { text-decoration: underline; }
