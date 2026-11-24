@@ -33,7 +33,7 @@
             apply();
         })();
     </script>
-    <link rel="stylesheet" href="/styles.css?v=study-studio-19">
+    <link rel="stylesheet" href="/styles.css?v=study-studio-20">
     <script>
         MathJax = {
             tex: {
@@ -56,7 +56,7 @@
     <aside class="studio-sidebar" aria-label="About Study Studio">
         <div class="studio-brand">Calibr<span>STUDY STUDIO</span></div>
         <nav class="studio-nav" aria-label="Main navigation">
-            <a href="https://www.khanacademy.org/math/statistics-probability/" target="_blank" rel="noopener noreferrer"><span aria-hidden="true">✦</span> Study</a>
+            <button type="button" class="studio-study-link" onclick="showSection('resources-section')"><span aria-hidden="true">✦</span> Study Resources</button>
             <button type="button" class="studio-practice-link" onclick="showSection('home-section')"><span aria-hidden="true">✎</span> Practice</button>
             <button type="button" class="studio-results-link" onclick="showSection('results-section')"><span aria-hidden="true">▥</span> Results</button>
             <div id="history-link-container" style="display: none;">
@@ -286,6 +286,26 @@
                     <button type="button" id="primer-next-btn" class="btn btn-primary">Next</button>
                     <button type="button" id="primer-close-btn" class="onb-link">Close</button>
                 </div>
+            </div>
+        </section>
+
+        <!-- Study Resources: static directory, filled from STUDY_RESOURCES in resources.js -->
+        <section id="resources-section" class="section">
+            <div class="card resources">
+                <p class="eyebrow">STUDY RESOURCES</p>
+                <h2 id="resources-heading">Study Resources</h2>
+                <p class="resources-intro">Use these materials to revisit topics you’d like to strengthen. Start with Khan Academy; reach for the others when you want another explanation or a visual way in. Links open in a new tab.</p>
+
+                <section class="resources-group" aria-labelledby="resources-primary-heading">
+                    <h3 id="resources-primary-heading" class="resources-group-heading">Primary resource</h3>
+                    <div id="resources-primary"></div>
+                </section>
+
+                <section class="resources-group" aria-labelledby="resources-supplementary-heading">
+                    <h3 id="resources-supplementary-heading" class="resources-group-heading">Supplementary resources</h3>
+                    <p class="resources-group-intro">Choose either one, or both, depending on what you need.</p>
+                    <div id="resources-supplementary" class="resources-supplementary"></div>
+                </section>
             </div>
         </section>
 
@@ -542,7 +562,8 @@
     <!-- Onboarding announcements (tour steps), outside every section so they are always heard -->
     <p id="onboarding-status" class="visually-hidden" role="status" aria-live="polite"></p>
 
-    <script src="/app.js?v=study-studio-19"></script>
-    <script src="/onboarding.js?v=study-studio-19"></script>
+    <script src="/app.js?v=study-studio-20"></script>
+    <script src="/onboarding.js?v=study-studio-20"></script>
+    <script src="/resources.js?v=study-studio-20"></script>
 </body>
 </html>

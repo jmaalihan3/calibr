@@ -148,7 +148,8 @@ const SECTION_TITLES = {
     'history-section': 'Exam history',
     'exam-section': 'Exam',
     'results-section': 'Exam results',
-    'primer-section': 'How Calibr works'
+    'primer-section': 'How Calibr works',
+    'resources-section': 'Study Resources'
 };
 
 
