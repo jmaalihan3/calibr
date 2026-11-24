@@ -83,7 +83,7 @@ Date: 2026-11-20 · Scope: `frontend/index.html`, `frontend/app.js`, `frontend/s
 - **3.1.2 Language of parts**: — None.
 - **3.2.1 On focus / 3.2.2 On input**: ✅ Choosing an answer reveals the confidence panel *below* it without moving focus (announced politely). Enter no longer confirms panels from outside them.
 - **3.2.3 Consistent navigation / 3.2.4 Consistent identification**: ☑️ The sidebar is the same on every screen.
-- **3.2.6 Consistent help**: — No help mechanism.
+- **3.2.6 Consistent help**: ✅ “How Calibr works” and “Replay tour” sit in the sidebar navigation, in the same place on every screen (added with onboarding, 23 Nov).
 - **3.3.1 Error identification**: ✅ Errors are announced, name the field, and focus moves to it (tested).
 - **3.3.2 Labels or instructions**: ✅ The confidence instructions explain that confidence is the probability that the selected answer is correct. Password rules are linked to the field.
 - **3.3.3 Error suggestion**: ✅ Messages say how to fix the problem ("a whole number from 0 to 100").
@@ -139,6 +139,8 @@ uv run --with pytest --with playwright --with axe-playwright-python pytest tests
 - No confidence default; validation; slider/number sync; 0 and 100 accepted
 - Missing-answer error: alert, `aria-describedby`, focus
 - Fieldset and legend; skip link; Enter scoping; logout and history buttons; chart `aria-pressed` and data table; plain-language summary; reflow at 320 px; keyboard note creation and pinning
+
+**Onboarding** (`tests/test_onboarding_ui.py`, 16 tests, same setup): axe on the welcome card, coach marks (steps 2–7), tips, checklist, History tip and all four primer screens in light and dark; the full guided tour; coach marks never move focus except after their own buttons; Esc skips; one-time tips; checklist progress and the phone layout; warm-up validation; reflow at 320 px; signed-out progress kept in the browser. Coach marks are a ring plus an explanation in the page flow; nothing is dimmed or covered (1.4.3, 2.4.11).
 
 **Full suite:** 186 passed, 1 failed. The failure, `test_db.py::test_init_db_loads_all_exam_question_files`, is **pre-existing**: it fails the same way with these changes stashed, probably because of the two untracked files in `exam-questions/`. The backend scoring tests (`test_services.py`) pass, and no scoring code was touched.
 

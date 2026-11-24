@@ -2084,3 +2084,144 @@ html { scroll-padding-bottom: 96px; }
 
 /* Links inside sentences are underlined, not told apart by color alone (WCAG 1.4.1) */
 .auth-switch a { text-decoration: underline; }
+
+/* ==========================================================================
+   Onboarding: welcome card, guided-tour coach marks, first-time tips,
+   getting-started checklist and the "How Calibr works" primer (onboarding.js)
+   ========================================================================== */
+
+/* Shared: a text-style button with a 44px target */
+.onb-link { border: 0; background: none; padding: 0 4px; min-height: 44px; font: inherit; font-weight: 600; color: var(--studio-forest); text-decoration: underline; cursor: pointer; }
+.onb-link:hover { color: var(--studio-forest-hover); }
+
+/* Sidebar help links sit with the navigation */
+.studio-layout:has(#primer-section.active) #primer-link { background: var(--studio-sidebar-active); }
+
+/* Welcome card (Practice page, first visit) */
+.welcome-card { margin: 0 0 24px; padding: 28px 32px; border: 2px solid var(--studio-forest); border-radius: 10px; background: var(--studio-accent-wash); display: grid; gap: 12px; }
+.welcome-card h2 { margin: 0; font: 1.8rem/1.25 Georgia, serif; color: var(--studio-ink); text-wrap: balance; }
+.welcome-card p { margin: 0; max-width: 60ch; color: var(--studio-ink-2); }
+.welcome-card .eyebrow { margin: 0; }
+.welcome-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 6px; }
+.welcome-more { margin: 0; }
+
+/* Coach marks: a ring on the control, the explanation right after it in the page flow.
+   Nothing is dimmed or covered (WCAG 1.4.3, 2.4.11). */
+.onb-target { border-radius: 10px; outline: 3px solid var(--studio-forest-2); outline-offset: 8px; }
+.onb-coach { position: relative; margin: 24px 0 18px; max-width: 520px; padding: 16px 18px; border: 1px solid var(--studio-input-edge); border-radius: 10px; background: var(--studio-surface); color: var(--studio-ink); display: grid; gap: 8px; }
+.onb-coach::before { content: ""; position: absolute; top: -8px; left: 28px; width: 14px; height: 14px; background: var(--studio-surface); border-top: 1px solid var(--studio-input-edge); border-left: 1px solid var(--studio-input-edge); transform: rotate(45deg); }
+.onb-coach-count { margin: 0; font: 600 0.68rem/1.4 system-ui, sans-serif; letter-spacing: 0.12em; text-transform: uppercase; color: var(--studio-muted); }
+.onb-coach-title { margin: 0; font: 1.2rem/1.3 Georgia, serif; color: var(--studio-ink); }
+.onb-coach-title:focus { outline: none; }
+.onb-coach-title:focus-visible { outline: 3px solid var(--studio-amber); outline-offset: 4px; }
+.onb-coach-body { margin: 0; color: var(--studio-ink-2); max-width: 60ch; }
+.onb-coach-actions { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 16px; margin-top: 4px; }
+.onb-coach-actions .btn { min-height: 44px; padding: 10px 20px; }
+
+/* First-time tips: margin notes in the notes' paper colour */
+.onb-tip { margin: 0 0 16px; padding: 12px 14px; border: 1px solid var(--studio-note-edge); border-radius: 8px; background: var(--studio-note-paper); color: var(--studio-ink-2); display: grid; gap: 4px; max-width: 640px; }
+.onb-tip-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.onb-tip-title { margin: 0; font-weight: 600; color: var(--studio-ink); }
+.onb-tip p.onb-tip-body { margin: 0; }
+.onb-tip .onb-link { min-height: 44px; flex: none; }
+.onb-tip-actions { margin-top: 6px; }
+.calib .onb-tip { margin: 14px 0 0; }
+#history-section .onb-tip { margin: 0 0 20px; }
+
+/* History: guided attempts are labelled */
+.history-guided { font-weight: 600; color: var(--studio-forest); }
+
+/* Getting-started checklist in the sidebar */
+.onb-checklist { padding: 14px; border: 1px solid var(--studio-sidebar-note); border-radius: 8px; color: var(--studio-sidebar-ink); display: grid; gap: 10px; }
+.onb-checklist-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.onb-checklist h2 { margin: 0; font: 1.05rem/1.3 Georgia, serif; color: var(--studio-sidebar-ink); }
+.onb-checklist-count { font-size: 0.8rem; color: var(--studio-sidebar-note); white-space: nowrap; }
+.onb-checklist-bar { height: 4px; border-radius: 2px; background: var(--studio-sidebar-hover); overflow: hidden; }
+.onb-checklist-bar span { display: block; height: 100%; width: 0; background: var(--studio-sidebar-note); }
+.onb-checklist-items { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; font-size: 0.85rem; line-height: 1.35; }
+.onb-checklist-items li { display: grid; grid-template-columns: 14px 1fr; gap: 8px; align-items: start; }
+.onb-checklist-items li::before { content: ""; width: 12px; height: 12px; margin-top: 2px; border: 1px solid var(--studio-sidebar-note); border-radius: 3px; }
+.onb-checklist-items li.is-done { color: var(--studio-sidebar-note); }
+.onb-checklist-items li.is-done .onb-item-label { text-decoration: line-through; }
+.onb-checklist-items li.is-done::before { background: var(--studio-sidebar-note); box-shadow: inset 0 0 0 2px var(--studio-sidebar); }
+.onb-checklist-items li.is-next { font-weight: 700; }
+.onb-checklist-items small { display: block; font-weight: 400; color: var(--studio-sidebar-note); }
+.onb-checklist-actions { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 8px; }
+.onb-checklist .onb-link { color: var(--studio-sidebar-ink); font-weight: 400; font-size: 0.85rem; padding: 0; }
+.onb-checklist-toggle { display: none; }
+
+/* How Calibr works (primer) */
+#primer-section { --res-soft: var(--studio-soft); --res-muted: var(--studio-muted); --res-off: var(--studio-amber); }
+.primer { display: grid; gap: 18px; }
+.primer .eyebrow { margin: 0; }
+.primer-dots { list-style: none; display: flex; gap: 6px; margin: 0; padding: 0; }
+.primer-dots li { width: 8px; height: 8px; border-radius: 4px; background: var(--studio-track); }
+.primer-dots li.is-current { width: 22px; background: var(--studio-forest); }
+.primer-screen { display: grid; gap: 16px; max-width: 680px; }
+.primer-screen[hidden] { display: none; }
+.primer-screen > p { margin: 0; color: var(--studio-ink-2); max-width: 65ch; }
+.primer-gap { margin: 0; padding: 18px; border: 1px solid var(--studio-line); border-radius: 10px; background: var(--studio-surface); display: grid; gap: 12px; }
+.primer-gap figcaption { color: var(--studio-ink-2); }
+.primer-gap strong { color: var(--studio-amber); }
+.primer-bars { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr) 3rem; gap: 8px 12px; align-items: center; font-size: 0.9rem; }
+.primer-bar { height: 12px; border-radius: 6px; background: var(--studio-track); overflow: hidden; }
+.primer-bar-fill { display: block; height: 100%; border-radius: 6px; }
+.primer-bar-fill.is-confidence { background: var(--studio-amber); }
+.primer-bar-fill.is-accuracy { background: var(--studio-forest); }
+.primer-bar-value { text-align: right; font-variant-numeric: tabular-nums; }
+.example-badge { display: inline-block; margin-right: 6px; padding: 2px 8px; border-radius: 4px; background: var(--studio-amber-wash); color: var(--studio-amber); font-size: 0.72rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; vertical-align: middle; }
+.primer-dot-plot { padding: 4px 18px 16px; border: 1px solid var(--studio-line); border-radius: 10px; background: var(--studio-surface); }
+.primer-keys { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 8px 16px; }
+.primer-keys dt { font-weight: 600; color: var(--studio-ink); }
+.primer-keys dd { margin: 0; color: var(--studio-ink-2); }
+.primer-routine { margin: 0; padding-left: 1.4rem; display: grid; gap: 8px; color: var(--studio-ink-2); }
+.primer-routine strong { color: var(--studio-ink); }
+.primer-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding-top: 18px; border-top: 1px solid var(--studio-line); }
+.primer-nav .onb-link { margin-left: auto; }
+.primer-nav [hidden] { display: none; }
+
+/* Warm-up question (primer screen 2): the exam's confidence panel, in miniature */
+.warmup { display: grid; gap: 16px; }
+.warmup-choices { border: 0; padding: 0; margin: 0; min-width: 0; display: grid; gap: 10px; }
+.warmup-choices legend { padding: 0; margin-bottom: 10px; font: 1.25rem/1.4 Georgia, serif; color: var(--studio-ink); }
+.warmup-option { display: flex; align-items: center; gap: 14px; min-height: 48px; padding: 10px 16px; border: 1px solid var(--studio-input-edge); border-radius: 10px; background: var(--studio-surface); color: var(--studio-ink); cursor: pointer; }
+.warmup-option:hover { background: var(--studio-hover); }
+.warmup-option:has(input:checked) { border: 2px solid var(--studio-forest); padding: 9px 15px; }
+.warmup-option:has(input:focus-visible) { outline: 3px solid var(--studio-amber); outline-offset: 2px; }
+.warmup-option input { width: 20px; height: 20px; margin: 0; accent-color: var(--studio-forest); }
+.warmup-confidence { padding: 20px; border-radius: 10px; background: var(--studio-panel); display: grid; gap: 4px; }
+.warmup-confidence h3 { margin: 0 0 8px; font: 700 1.2rem/1.3 Georgia, serif; color: var(--studio-ink); }
+.warmup-confidence .btn { justify-self: start; margin-top: 8px; }
+#warmup-slider { width: 100%; height: 8px; margin: 12px 0; -webkit-appearance: none; appearance: none; background: var(--studio-slider-track); border: 1px solid var(--studio-input-edge); border-radius: 5px; }
+#warmup-slider::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 24px; height: 24px; background: var(--studio-forest); border: 3px solid var(--studio-surface); border-radius: 50%; cursor: pointer; }
+#warmup-slider::-moz-range-thumb { width: 24px; height: 24px; background: var(--studio-forest); border: 3px solid var(--studio-surface); border-radius: 50%; cursor: pointer; }
+#warmup-slider.is-unset::-webkit-slider-thumb { opacity: 0; }
+#warmup-slider.is-unset::-moz-range-thumb { opacity: 0; }
+#warmup-slider:focus-visible { outline: 3px solid var(--studio-amber); outline-offset: 6px; }
+#warmup-number { width: 4.2ch; min-height: 48px; padding: 4px 8px; border: 1px solid var(--studio-input-edge); border-radius: 7px; background: var(--studio-surface); color: var(--studio-ink); font: inherit; text-align: right; -moz-appearance: textfield; }
+#warmup-number::-webkit-inner-spin-button, #warmup-number::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+#warmup-number[aria-invalid="true"] { border: 2px solid var(--studio-bad); }
+.warmup-feedback { padding: 16px 18px; border: 1px solid var(--studio-accent-edge); border-radius: 10px; background: var(--studio-accent-wash); color: var(--studio-ink-2); display: grid; gap: 8px; }
+.warmup-feedback[hidden] { display: none; }
+.warmup-feedback:focus { outline: none; }
+.warmup-feedback:focus-visible { outline: 3px solid var(--studio-amber); outline-offset: 4px; }
+.warmup-feedback strong { font: 400 1.2rem/1.3 Georgia, serif; color: var(--studio-ink); }
+.warmup-feedback p { margin: 0; }
+.warmup-feedback .btn { justify-self: start; }
+
+@media (max-width: 700px) {
+    .welcome-card { padding: 22px 20px; }
+    .welcome-card h2 { font-size: 1.5rem; }
+    .welcome-actions .btn { flex: 1 1 100%; }
+    /* The sidebar is a top bar here: show only the next step until expanded */
+    .onb-checklist { padding: 12px; }
+    .onb-checklist:not(.is-expanded) .onb-checklist-items li:not(.is-next) { display: none; }
+    .onb-checklist-toggle { display: inline-block; }
+    .primer-bars { grid-template-columns: 5.5rem minmax(0, 1fr) 2.8rem; }
+    .primer-keys { grid-template-columns: 1fr; }
+    .primer-keys dd { margin-bottom: 6px; }
+    .primer-nav .btn { flex: 1 1 auto; }
+}
+
+/* These set their own display, which would otherwise override the hidden attribute */
+.welcome-card[hidden], .onb-checklist[hidden], .studio-nav [hidden], .onb-tip[hidden] { display: none !important; }

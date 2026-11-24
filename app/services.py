@@ -174,7 +174,7 @@ def save_topic_predictions(exam_id: int, predictions: Dict[str, int]) -> Dict:
 
 
 def start_exam(num_questions: int = 5, user_id: str = None,
-               units: Optional[List[str]] = None) -> Dict:
+               units: Optional[List[str]] = None, guided: bool = False) -> Dict:
     """
     Initialize a new exam with random questions.
     
@@ -184,6 +184,8 @@ def start_exam(num_questions: int = 5, user_id: str = None,
         units: Optional list of units (topics) to draw questions from.
                None means all units. If the selected units hold fewer
                questions than requested, the exam uses all of them.
+        guided: True when this is the guided first practice (onboarding tour);
+                stored so History can label it. Scoring is unchanged.
     
     Raises:
         InvalidTopicsError: units is empty or contains an unknown unit
@@ -229,7 +231,7 @@ def start_exam(num_questions: int = 5, user_id: str = None,
     question_ids = [q["id"] for q in questions]
     
     # Create exam instance (with optional user_id)
-    exam_id = db.create_exam(question_ids, user_id=user_id)
+    exam_id = db.create_exam(question_ids, user_id=user_id, is_guided=guided)
     
     return {
         "exam_id": exam_id,
@@ -712,3 +714,115 @@ def delete_note(exam_id: int, note_id: str, user_id: Optional[str] = None) -> No
     _note_exam(exam_id, user_id)
     if not db.delete_exam_note(exam_id, note_id):
         raise NoteNotFoundError(f"Note {note_id} not found")
+
+
+# ============================================================================
+# Onboarding (guided first practice, "How Calibr works", checklist and tips)
+# ============================================================================
+
+# Tour status: "new" (welcome card offered), "active" (guided practice under way),
+# "done" (finished) or "skipped".
+ONBOARDING_TOUR_STATES = ("new", "active", "done", "skipped")
+# One-time tips; each key is shown once per account.
+ONBOARDING_TIPS = ("topic-predictions", "confidence", "score-prediction",
+                   "calibration", "notes", "history-trend")
+# Getting-started checklist items the page reports as done.
+ONBOARDING_ITEMS = ("start", "confidence", "predict", "calibration", "note", "trend")
+
+
+class InvalidOnboardingError(ValueError):
+    """An onboarding update names an unknown tour state, tip or checklist item."""
+
+
+def _default_onboarding(completed_exams: int) -> Dict:
+    # Students who already have results skip the welcome card; new ones are offered it
+    return {
+        "tour": "new" if completed_exams == 0 else "skipped",
+        "primer_seen": False,
+        "checklist_hidden": False,
+        "seen_tips": [],
+        "done": [],
+    }
+
+
+def _clean_onboarding(saved: Optional[Dict], completed_exams: int) -> Dict:
+    """Saved state merged over the defaults, dropping anything unknown."""
+    state = _default_onboarding(completed_exams)
+    if not saved:
+        return state
+    if saved.get("tour") in ONBOARDING_TOUR_STATES:
+        state["tour"] = saved["tour"]
+    for flag in ("primer_seen", "checklist_hidden"):
+        if isinstance(saved.get(flag), bool):
+            state[flag] = saved[flag]
+    state["seen_tips"] = [t for t in ONBOARDING_TIPS if t in (saved.get("seen_tips") or [])]
+    state["done"] = [i for i in ONBOARDING_ITEMS if i in (saved.get("done") or [])]
+    return state
+
+
+def get_onboarding(user_id: str) -> Dict:
+    """
+    The user's onboarding state plus the progress the server can see.
+
+    Returns:
+        {
+            "state": {"tour", "primer_seen", "checklist_hidden", "seen_tips", "done"},
+            "progress": {"completed_exams": int, "notes": int}
+        }
+
+    The page combines state["done"] with progress (one completed exam covers
+    start / confidence / predict / calibration, two cover the trend, one note
+    covers the note item), so the checklist is right even for exams taken
+    before onboarding existed.
+
+    Used by: routers/onboarding.py GET /api/onboarding
+    """
+    completed = db.get_user_exam_count(user_id)
+    return {
+        "state": _clean_onboarding(db.get_onboarding_state(user_id), completed),
+        "progress": {"completed_exams": completed, "notes": db.count_user_notes(user_id)},
+    }
+
+
+def update_onboarding(user_id: str, changes: Dict) -> Dict:
+    """
+    Apply a partial update and return the same shape as get_onboarding().
+
+    Args:
+        changes: any of
+            tour: one of ONBOARDING_TOUR_STATES
+            primer_seen, checklist_hidden: bool
+            add_seen_tips: tip keys to mark as shown (added, never removed)
+            add_done: checklist items to mark done (added, never removed)
+
+    Raises:
+        InvalidOnboardingError: unknown tour state, tip or item
+
+    Used by: routers/onboarding.py PATCH /api/onboarding
+    """
+    tour = changes.get("tour")
+    if tour is not None and tour not in ONBOARDING_TOUR_STATES:
+        raise InvalidOnboardingError(f"Unknown tour state: {tour}")
+    tips = changes.get("add_seen_tips") or []
+    unknown = [t for t in tips if t not in ONBOARDING_TIPS]
+    if unknown:
+        raise InvalidOnboardingError(f"Unknown tip(s): {', '.join(unknown)}")
+    items = changes.get("add_done") or []
+    unknown = [i for i in items if i not in ONBOARDING_ITEMS]
+    if unknown:
+        raise InvalidOnboardingError(f"Unknown checklist item(s): {', '.join(unknown)}")
+
+    completed = db.get_user_exam_count(user_id)
+    state = _clean_onboarding(db.get_onboarding_state(user_id), completed)
+    if tour is not None:
+        state["tour"] = tour
+    for flag in ("primer_seen", "checklist_hidden"):
+        if changes.get(flag) is not None:
+            state[flag] = bool(changes[flag])
+    state["seen_tips"] = [t for t in ONBOARDING_TIPS if t in state["seen_tips"] or t in tips]
+    state["done"] = [i for i in ONBOARDING_ITEMS if i in state["done"] or i in items]
+    db.save_onboarding_state(user_id, state)
+    return {
+        "state": state,
+        "progress": {"completed_exams": completed, "notes": db.count_user_notes(user_id)},
+    }

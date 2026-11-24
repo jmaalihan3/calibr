@@ -44,9 +44,12 @@ class StartExamRequest(BaseModel):
         num_questions: Number of questions to include (default 5, 1-20)
         units: Optional list of units (topics) to draw from, e.g. ["1", "6"].
                Omitted/null means all units.
+        guided: True for the guided first practice (onboarding tour). Stored so
+                History can label the attempt; scoring is unchanged.
     """
     num_questions: int = Field(5, ge=1, le=MAX_QUESTIONS_PER_EXAM)
     units: Optional[List[str]] = Field(None, max_length=50)
+    guided: bool = False
 
 
 @router.get("/topics")
@@ -103,7 +106,8 @@ async def start_exam(
     Request body:
         {
             "num_questions": 5,      // optional, 1-20, defaults to 5
-            "units": ["1", "6"]      // optional, defaults to all units
+            "units": ["1", "6"],     // optional, defaults to all units
+            "guided": false          // optional, true for the guided first practice
         }
     
     Response:
@@ -133,7 +137,8 @@ async def start_exam(
         result = services.start_exam(
             num_questions=request.num_questions,
             user_id=user_id,
-            units=request.units
+            units=request.units,
+            guided=request.guided
         )
         return result
     except InvalidTopicsError as e:

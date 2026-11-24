@@ -17,7 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
 import os
-from app.routers import exams, auth
+from app.routers import exams, auth, onboarding
 from app import db
 from app.config import config
 
@@ -122,6 +122,7 @@ async def debug_questions_count():
 # Include API routers
 app.include_router(auth.router)
 app.include_router(exams.router)
+app.include_router(onboarding.router)
 
 
 # Mount frontend static files

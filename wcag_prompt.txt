@@ -1,0 +1,173 @@
+# Task: Implement WCAG 2.2 Level AA Accessibility in StatCal
+
+## Project Context
+
+StatCal (The Calibration Lab) is an educational web application designed to improve students' metacognitive awareness and confidence calibration through statistics assessments.
+
+Users complete multiple-choice questions, provide confidence ratings (0–100%) for their answers, and receive feedback on correctness, calibration bias, Brier scores, and overall performance. The app also supports reviewing question-level results and writing reflection notes that may be associated with specific assessment items.
+
+Your task is to **audit and improve the application's accessibility to meet WCAG 2.2 Level AA**, while preserving all existing functionality, visual design principles, assessment data structures, and calibration calculations.
+
+Reference the official WCAG specification:
+https://www.w3.org/TR/WCAG22/
+
+## 1. Audit the Existing Application
+
+Inspect the application's components, styles, interaction patterns, and page structure.
+
+Identify accessibility barriers involving:
+
+- Keyboard accessibility and focus management
+- Screen reader compatibility
+- Semantic HTML and ARIA attributes
+- Color contrast and non-color indicators
+- Text resizing, reflow, and responsive layouts
+- Form labels, instructions, validation, and error messages
+- Dynamic content announcements
+- Interactive charts and data visualizations
+- Drag-and-drop and pointer-dependent interactions
+- Motion, animation, and time constraints
+
+Map findings to specific WCAG 2.2 Level A and AA success criteria.
+
+Prioritize issues based on severity, user impact, and implementation effort.
+
+## 2. Implement Accessibility Improvements
+
+### A. Keyboard Navigation and Focus Management
+
+- Ensure every interactive element is operable using only a keyboard.
+- Provide a logical, predictable tab order.
+- Use visible keyboard focus indicators.
+- Avoid keyboard traps.
+- Implement appropriate focus management when navigating between assessment questions, opening dialogs, expanding result sections, or displaying validation errors.
+- Ensure focus is not obscured by sticky headers or other interface elements.
+- Provide keyboard-operable alternatives to drag-and-drop interactions.
+
+Relevant criteria: 2.1.1, 2.1.2, 2.4.3, 2.4.7, 2.4.11, 2.5.7.
+
+### B. Semantic HTML and Screen Reader Support
+
+- Use appropriate semantic HTML elements, landmarks, headings, buttons, labels, and form controls.
+- Associate every input with a descriptive, programmatic label.
+- Use native HTML controls wherever practical.
+- Apply ARIA roles, states, and properties only when necessary.
+- Ensure multiple-choice questions are presented as accessible radio groups, preferably using fieldset and legend.
+- Ensure expandable sections communicate their expanded/collapsed state.
+- Make dynamic status updates accessible without unnecessarily interrupting users.
+- Provide descriptive accessible names for icon-only buttons.
+
+Relevant criteria: 1.3.1, 2.4.6, 4.1.2, 4.1.3.
+
+### C. Confidence Rating Interface
+
+The confidence rating interface is a particularly important component.
+
+- Preserve the existing 0–100% numerical confidence scale.
+- Ensure the confidence control is fully keyboard-accessible.
+- Provide a synchronized numerical input alternative if the current interface uses a slider.
+- Expose the current value and appropriate labels to assistive technologies.
+- Include clear instructions explaining that confidence represents the estimated probability that the selected answer is correct.
+- Provide accessible validation for invalid or missing confidence values.
+- Ensure confidence values are stored and scored identically regardless of input method.
+- Avoid introducing default confidence values that may bias users' responses.
+
+Preserve all existing confidence calibration calculations and scoring semantics.
+
+### D. Visual Accessibility
+
+- Meet WCAG AA contrast requirements: generally 4.5:1 for normal text and 3:1 for large text.
+- Meet applicable 3:1 non-text contrast requirements for meaningful UI components and graphical information.
+- Do not communicate correctness, overconfidence, underconfidence, or other results through color alone.
+- Support text resizing, browser zoom, and narrow viewport reflow.
+- Avoid clipped content, overlapping controls, and unnecessary horizontal scrolling.
+- Ensure interactive targets meet applicable WCAG 2.2 target-size requirements.
+- Respect reduced-motion preferences where applicable.
+
+Relevant criteria: 1.4.1, 1.4.3, 1.4.4, 1.4.10, 1.4.11, 2.5.8.
+
+### E. Assessment Workflow
+
+- Make navigation between assessment questions predictable and accessible.
+- Clearly communicate the current question and assessment progress.
+- Ensure answer choices and confidence controls have understandable labels.
+- Make validation messages identify the affected fields and explain how to resolve errors.
+- Preserve user responses when navigating between questions or encountering errors.
+- Avoid unnecessary time limits.
+- Ensure accessibility changes do not unintentionally reveal correct answers or influence assessment outcomes.
+
+### F. Results and Calibration Feedback
+
+- Make all assessment results understandable without relying exclusively on charts or visual indicators.
+- Provide accessible textual equivalents for accuracy, average confidence, calibration bias, and Brier scores.
+- Ensure the relationship between confidence and performance is explained in plain language.
+- Make question-level feedback sections keyboard-accessible and screen-reader-compatible.
+- Use clear headings and logical grouping to support navigation.
+- Ensure dynamically updated results are accessible.
+
+Do not change the underlying statistical calculations.
+
+### G. Reflection Notes
+
+- Ensure reflection text fields have appropriate labels and instructions.
+- Support keyboard-based association of notes with assessment questions or metrics.
+- If drag-and-drop associations exist, provide equivalent non-dragging controls.
+- Ensure notes can be created, edited, and reviewed using assistive technologies.
+- Provide accessible confirmation and error feedback for note operations.
+
+## 3. Preserve Existing Behavior
+
+Accessibility improvements must not:
+
+- Change the meaning of assessment questions or answers.
+- Modify confidence calibration formulas or Brier score calculations.
+- Alter existing assessment results.
+- Break existing APIs, data structures, or persistence.
+- Introduce unnecessary dependencies.
+- Significantly change the application's established visual identity.
+
+Prefer reusable accessibility improvements over isolated component-specific fixes.
+
+## 4. Testing and Verification
+
+Add or update automated accessibility tests using appropriate tools for the existing technology stack (for example, axe-core).
+
+Perform or document the following checks:
+
+1. Keyboard-only completion of an entire assessment.
+2. Keyboard and screen reader interaction with confidence inputs.
+3. Accessible assessment validation and error recovery.
+4. Accessible navigation through results and question-level feedback.
+5. Accessible creation and association of reflection notes.
+6. Text resizing to 200% and reflow at 400% zoom.
+7. Color contrast verification.
+8. Screen reader testing using NVDA, VoiceOver, or comparable tools.
+9. Regression tests confirming unchanged assessment scoring and calibration calculations.
+
+Do not claim full WCAG compliance solely because automated tests pass. Identify any checks requiring manual verification.
+
+## 5. Deliverables
+
+Provide:
+
+1. **Accessibility audit:** Identified issues, affected components, WCAG criteria, severity, and proposed remedies.
+2. **Implementation:** Actual source-code changes addressing identified barriers.
+3. **Tests:** Automated accessibility tests and relevant regression tests.
+4. **Verification report:** Issues resolved, tests executed, results, and outstanding concerns.
+5. **Manual testing checklist:** Steps for validating keyboard, screen reader, visual, and cognitive accessibility.
+
+## 6. Implementation Procedure
+
+1. Inspect the repository and identify the application's framework, component architecture, styling system, and testing tools.
+2. Conduct an initial accessibility audit.
+3. Implement high-priority fixes first.
+4. Add appropriate tests.
+5. Run available tests and resolve regressions.
+6. Review changes for consistency and maintainability.
+7. Summarize completed changes and remaining limitations.
+
+**Important:** Implement the changes directly rather than merely proposing them. Avoid broad refactoring unrelated to accessibility. Where requirements are ambiguous, follow established WCAG and WAI-ARIA guidance and document the reasoning.
+
+The goal is a technically accessible StatCal application that supports diverse learners without compromising the validity of its statistics assessments or confidence calibration measurements.
+
+Summary should be provided in a short written document, with bullet-points on each accessibility criteria + feature. Explicitly note if an accessibility feature is not met.

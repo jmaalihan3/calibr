@@ -147,8 +147,18 @@ const SECTION_TITLES = {
     'home-section': 'Practice',
     'history-section': 'Exam history',
     'exam-section': 'Exam',
-    'results-section': 'Exam results'
+    'results-section': 'Exam results',
+    'primer-section': 'How Calibr works'
 };
+
+
+/**
+ * Tell the onboarding layer (onboarding.js) that a workflow step happened.
+ * Fires a `calibr:<name>` event on document; nothing here depends on a listener.
+ */
+function emitStep(name, detail = {}) {
+    document.dispatchEvent(new CustomEvent(`calibr:${name}`, { detail }));
+}
 
 /**
  * Show a specific section and hide others.
@@ -171,9 +181,11 @@ function showSection(sectionId, moveFocus = true) {
     document.title = `${SECTION_TITLES[sectionId] || 'Study Studio'} | Calibr Study Studio`;
     
     if (moveFocus) {
-        const heading = section.querySelector('h2');
+        // First visible heading (a section can hold hidden panels with their own h2)
+        const heading = [...section.querySelectorAll('h2')].find(h => h.getClientRects().length > 0);
         if (heading) focusElement(heading);
     }
+    emitStep('section', { id: sectionId });
 }
 
 
@@ -238,6 +250,7 @@ async function loadTopics() {
         container.innerHTML = '<span class="topic-status">Topics unavailable. Questions will come from all units.</span>';
     }
     updateStartButton();
+    emitStep('topics-loaded');
 }
 
 
@@ -279,6 +292,9 @@ async function startExam() {
     const units = getSelectedUnits();
     const requestBody = { num_questions: numQuestions };
     if (units !== null) requestBody.units = units;
+    // The guided first practice (onboarding tour) is labelled in History
+    const guided = Boolean(window.calibrOnboarding && window.calibrOnboarding.isTourActive());
+    if (guided) requestBody.guided = true;
     
     try {
         // Call API to start exam
@@ -322,6 +338,7 @@ async function startExam() {
         
         // Ask for per-topic predictions before the first question
         showSection('exam-section', false);
+        emitStep('exam-started', { guided });
         showTopicPredictionPanel();
         
     } catch (error) {
@@ -420,6 +437,7 @@ function showTopicPredictionPanel() {
     
     const firstSlider = list.querySelector('input');
     if (firstSlider) firstSlider.focus();
+    emitStep('topic-predictions-shown');
 }
 
 
@@ -569,6 +587,7 @@ function renderQuestion() {
         MathJax.typesetPromise([document.getElementById('question-text'), optionsContainer])
             .catch((err) => console.error('MathJax rendering error:', err));
     }
+    emitStep('question-shown', { index: state.currentQuestionIndex, total: totalQuestions });
 }
 
 
@@ -686,6 +705,7 @@ function showPredictionPanel() {
     document.getElementById('prediction-panel').style.display = 'block';
     state.pendingPrediction = true;
     slider.focus();
+    emitStep('prediction-shown');
 }
 
 
@@ -773,6 +793,7 @@ async function sendSubmission() {
         
         // Update auth status to show/hide history button
         updateAuthStatus();
+        emitStep('results', { data: results, fresh: true });
         
     } catch (error) {
         console.error('Error submitting exam:', error);
@@ -1224,7 +1245,10 @@ function showConfidenceModal(selectedOptionIndex) {
     const wasOpen = state.pendingConfidence;
     document.getElementById('confidence-modal').style.display = 'block';
     state.pendingConfidence = true;
-    if (!wasOpen) announceExamStatus('Answer selected. Next, rate your confidence below the answer choices.');
+    if (!wasOpen) {
+        announceExamStatus('Answer selected. Next, rate your confidence below the answer choices.');
+        emitStep('confidence-shown');
+    }
 }
 
 
@@ -1343,6 +1367,7 @@ function handleConfidence(confidence) {
     const submit = document.getElementById('submit-btn');
     (next.style.display !== 'none' ? next : submit).focus();
     announceExamStatus(`Confidence of ${confidence}% saved.`);
+    emitStep('confidence-saved');
     
     console.log(`Confidence recorded: ${confidence}%`);
 }
@@ -1432,10 +1457,12 @@ async function checkAuthStatus() {
         } else {
             // Not authenticated - show login
             showSection('login-section', false);
+            emitStep('auth', { user: null });
         }
     } catch (error) {
         console.error('Error checking auth status:', error);
         showSection('login-section', false);
+        emitStep('auth', { user: null });
     }
 }
 
@@ -1472,6 +1499,7 @@ function updateAuthStatus() {
             viewHistoryFromResultsBtn.style.display = 'none';
         }
     }
+    emitStep('auth', { user: state.user });
 }
 
 
@@ -1762,6 +1790,7 @@ function renderHistoryItem(exam) {
             </span>
             <span class="history-item-details">
                 <span>${exam.total_questions} questions</span>
+                ${exam.is_guided ? '<span aria-hidden="true">•</span><span class="history-guided">Guided practice</span>' : ''}
                 ${exam.predicted_score !== null && exam.predicted_score !== undefined
                     ? `<span aria-hidden="true">•</span><span>Predicted ${exam.predicted_score}/${exam.total_questions}</span>`
                     : ''}
@@ -1790,6 +1819,7 @@ async function viewExamResults(examId) {
             
             // Update auth status to show/hide history button
             updateAuthStatus();
+            emitStep('results', { data: results, fresh: false });
         } else {
             alert('Failed to load exam results');
         }
@@ -1847,6 +1877,7 @@ async function loadPerformanceCharts() {
         if (response.ok) {
             const data = await response.json();
             const trends = data.trends;
+            emitStep('history', { trendCount: trends ? trends.length : 0 });
             
             lastTrends = trends && trends.length >= 2 ? trends : null;
             if (trends && trends.length >= 2) {
@@ -3092,6 +3123,7 @@ async function addNote() {
         notesState.busy = false;
         renderAllNotes();
         announceNewNote(note, 'general');
+        emitStep('note-saved');
         textarea.focus();
     } catch (error) {
         console.error('Error saving note:', error);
@@ -3124,6 +3156,7 @@ async function addInlineNote(anchor) {
         notesState.busy = false;
         renderAllNotes(`[data-note-open="${CSS.escape(anchor)}"]`);
         announceNewNote(note, anchor);
+        emitStep('note-saved');
     } catch (error) {
         console.error('Error saving note:', error);
         setNoteStatus(`Note not saved: ${error.message}`, true);

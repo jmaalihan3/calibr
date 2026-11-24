@@ -59,7 +59,7 @@ def test_start_exam_success(client, mock_services):
     assert len(data['questions']) == 1
     
     # Verify service was called
-    mock_services.start_exam.assert_called_once_with(num_questions=5, user_id=None, units=None)
+    mock_services.start_exam.assert_called_once_with(num_questions=5, user_id=None, units=None, guided=False)
 
 
 def test_start_exam_default_questions(client, mock_services):
@@ -79,7 +79,7 @@ def test_start_exam_default_questions(client, mock_services):
     assert response.status_code == 200
     
     # Verify default count of 5 was used
-    mock_services.start_exam.assert_called_once_with(num_questions=5, user_id=None, units=None)
+    mock_services.start_exam.assert_called_once_with(num_questions=5, user_id=None, units=None, guided=False)
 
 
 def test_start_exam_max_questions(client, mock_services):
@@ -91,7 +91,7 @@ def test_start_exam_max_questions(client, mock_services):
     response = client.post("/api/exams/start", json={"num_questions": 20})
 
     assert response.status_code == 200
-    mock_services.start_exam.assert_called_once_with(num_questions=20, user_id=None, units=None)
+    mock_services.start_exam.assert_called_once_with(num_questions=20, user_id=None, units=None, guided=False)
 
 
 @pytest.mark.parametrize("num_questions", [0, -1, 21, 100])
@@ -332,7 +332,7 @@ def test_start_exam_with_units(client, mock_services):
     response = client.post("/api/exams/start", json={"num_questions": 5, "units": ["6"]})
 
     assert response.status_code == 200
-    mock_services.start_exam.assert_called_once_with(num_questions=5, user_id=None, units=["6"])
+    mock_services.start_exam.assert_called_once_with(num_questions=5, user_id=None, units=["6"], guided=False)
 
 
 def test_start_exam_invalid_topics(client, mock_services):

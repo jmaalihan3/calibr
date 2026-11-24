@@ -405,6 +405,25 @@ def init_db():
             if 'predicted_score' not in columns:
                 cursor.execute("ALTER TABLE exams ADD COLUMN predicted_score INTEGER")
         
+        # Migration: Add is_guided column (exam taken as the guided first practice)
+        if DATABASE_URL:
+            cursor.execute("""
+                DO $$ 
+                BEGIN 
+                    IF NOT EXISTS (
+                        SELECT 1 FROM information_schema.columns 
+                        WHERE table_name='exams' AND column_name='is_guided'
+                    ) THEN
+                        ALTER TABLE exams ADD COLUMN is_guided INTEGER NOT NULL DEFAULT 0;
+                    END IF;
+                END $$;
+            """)
+        else:
+            cursor.execute("PRAGMA table_info(exams)")
+            columns = [row[1] if isinstance(row, tuple) else row['name'] for row in cursor.fetchall()]
+            if 'is_guided' not in columns:
+                cursor.execute("ALTER TABLE exams ADD COLUMN is_guided INTEGER NOT NULL DEFAULT 0")
+        
         # Create index on user_id for exam history queries
         cursor.execute("""
             CREATE INDEX IF NOT EXISTS idx_exams_user_id 
@@ -462,6 +481,16 @@ def init_db():
         cursor.execute("""
             CREATE INDEX IF NOT EXISTS idx_exam_notes_exam_id
             ON exam_notes (exam_id)
+        """)
+
+        # Onboarding progress, one row per user: tour status, tips already shown,
+        # checklist items done. Stored as JSON text so both databases read it the same way.
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS user_onboarding (
+                user_id TEXT PRIMARY KEY,
+                state_json TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
         """)
 
         # Check if questions need to be loaded or reloaded
@@ -694,13 +723,14 @@ def get_random_questions(count: int = 5, units: Optional[List[str]] = None) -> L
         return questions
 
 
-def create_exam(question_ids: List[int], user_id: str = None) -> int:
+def create_exam(question_ids: List[int], user_id: str = None, is_guided: bool = False) -> int:
     """
     Create a new exam instance.
     
     Args:
         question_ids: List of question IDs for this exam
         user_id: Optional user ID to link exam to (None for anonymous)
+        is_guided: True when the exam is the guided first practice (onboarding tour)
     
     Returns:
         The newly created exam ID
@@ -716,15 +746,16 @@ def create_exam(question_ids: List[int], user_id: str = None) -> int:
         # Use appropriate parameter placeholder
         placeholder = "%s" if DATABASE_URL else "?"
         
+        guided = 1 if is_guided else 0
         if user_id:
             cursor.execute(
-                f"INSERT INTO exams (question_ids, user_id) VALUES ({placeholder}, {placeholder})",
-                (json.dumps(question_ids), user_id)
+                f"INSERT INTO exams (question_ids, user_id, is_guided) VALUES ({placeholder}, {placeholder}, {placeholder})",
+                (json.dumps(question_ids), user_id, guided)
             )
         else:
             cursor.execute(
-                f"INSERT INTO exams (question_ids) VALUES ({placeholder})",
-                (json.dumps(question_ids),)
+                f"INSERT INTO exams (question_ids, is_guided) VALUES ({placeholder}, {placeholder})",
+                (json.dumps(question_ids), guided)
             )
         
         # Get last inserted ID (different for SQLite vs PostgreSQL)
@@ -1453,6 +1484,7 @@ def get_user_exams(user_id: str, limit: int = 50, offset: int = 0) -> List[Dict]
         - score: Final score
         - total_questions: Number of questions in exam
         - percentage: Score percentage
+        - is_guided: True for the guided first practice
     
     Ordered by completed_at DESC (most recently completed first).
     
@@ -1470,6 +1502,7 @@ def get_user_exams(user_id: str, limit: int = 50, offset: int = 0) -> List[Dict]
                 completed_at,
                 score,
                 predicted_score,
+                is_guided,
                 user_id
             FROM exams
             WHERE user_id = {placeholder} AND completed_at IS NOT NULL
@@ -1514,7 +1547,8 @@ def get_user_exams(user_id: str, limit: int = 50, offset: int = 0) -> List[Dict]
                 "total_questions": total_questions,
                 "percentage": percentage,
                 "predicted_score": predicted_score,
-                "predicted_percentage": predicted_percentage
+                "predicted_percentage": predicted_percentage,
+                "is_guided": bool(row_dict.get("is_guided"))
             })
         
         return exams
@@ -1794,3 +1828,68 @@ def get_user_statistics(user_id: str) -> Dict:
             "average_brier_score": round(average_brier, 3) if average_brier is not None else None,
             "average_bias_score": round(average_bias, 3) if average_bias is not None else None
         }
+
+
+# ============================================================================
+# Onboarding progress
+# ============================================================================
+
+def get_onboarding_state(user_id: str) -> Optional[Dict]:
+    """
+    The user's saved onboarding state (a dict), or None if nothing is saved yet.
+
+    Used by: services.py get_onboarding()
+    """
+    with get_db() as conn:
+        cursor = conn.cursor()
+        placeholder = "%s" if DATABASE_URL else "?"
+        cursor.execute(
+            f"SELECT state_json FROM user_onboarding WHERE user_id = {placeholder}",
+            (str(user_id),)
+        )
+        row = cursor.fetchone()
+        if not row:
+            return None
+        try:
+            state = json.loads(row["state_json"])
+        except (TypeError, ValueError):
+            return None
+        return state if isinstance(state, dict) else None
+
+
+def save_onboarding_state(user_id: str, state: Dict) -> None:
+    """
+    Insert or replace the user's onboarding state.
+
+    Used by: services.py update_onboarding()
+    """
+    with get_db() as conn:
+        cursor = conn.cursor()
+        placeholder = "%s" if DATABASE_URL else "?"
+        cursor.execute(
+            f"DELETE FROM user_onboarding WHERE user_id = {placeholder}",
+            (str(user_id),)
+        )
+        cursor.execute(
+            f"INSERT INTO user_onboarding (user_id, state_json, updated_at) "
+            f"VALUES ({placeholder}, {placeholder}, {placeholder})",
+            (str(user_id), json.dumps(state), _utc_now())
+        )
+
+
+def count_user_notes(user_id: str) -> int:
+    """
+    Number of notes the user has written across all of their exams.
+
+    Used by: services.py get_onboarding() (the "Add a note" checklist item)
+    """
+    with get_db() as conn:
+        cursor = conn.cursor()
+        placeholder = "%s" if DATABASE_URL else "?"
+        cursor.execute(
+            f"SELECT COUNT(*) as count FROM exam_notes n JOIN exams e ON n.exam_id = e.id "
+            f"WHERE e.user_id = {placeholder}",
+            (user_id,)
+        )
+        result = cursor.fetchone()
+        return result['count'] if DATABASE_URL else result[0]
