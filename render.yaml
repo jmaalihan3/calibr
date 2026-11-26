@@ -31,3 +31,17 @@ services:
         value: 5
       - key: RATE_LIMIT_REGISTER
         value: 3
+      - key: RATE_LIMIT_ACCOUNT_EMAIL
+        value: 5
+      # Outgoing email for password reset and verification links.
+      # Set these in the Render dashboard; until SMTP_HOST is set, no email is sent.
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        value: 587
+      - key: SMTP_USERNAME
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: EMAIL_FROM
+        sync: false

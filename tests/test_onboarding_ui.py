@@ -242,7 +242,7 @@ def test_skip_from_welcome_card_shows_checklist_and_replay(make_page):
 
     assert page.is_hidden("#welcome-card")
     assert api.state["tour"] == "skipped"
-    assert page.evaluate("document.activeElement.textContent").startswith("A little practice")
+    assert page.evaluate("document.activeElement.textContent")== "Practice"
     assert page.is_visible("#onb-checklist")
     assert page.inner_text("#onb-checklist-count") == "0 of 6 done"
 
@@ -391,7 +391,7 @@ def test_primer_screens_and_warmup(make_page, theme):
     page.click("#welcome-primer-btn")
     assert page.is_visible("#primer-section")
     assert page.evaluate("document.activeElement.textContent").startswith("Knowing the answer")
-    assert page.title() == "How Calibr works | Calibr Study Studio"
+    assert page.title() == "How Calibr works | Calibr"
     assert api.state["primer_seen"] is True
     assert page.is_hidden("#primer-back-btn")
     assert axe_violations(page) == [], "screen 1"

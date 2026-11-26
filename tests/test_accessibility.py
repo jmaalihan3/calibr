@@ -1,5 +1,5 @@
 """
-Accessibility tests for the Study Studio frontend (WCAG 2.2 AA).
+Accessibility tests for the Calibr frontend (WCAG 2.2 AA).
 
 Runs the real frontend (index.html, app.js, styles.css) in headless Chromium
 with every /api call answered by fixtures below, so no database is touched.
@@ -207,6 +207,28 @@ def test_axe_home_login_register(app, theme):
     page.evaluate("showSection('login-section')")
     assert axe_violations(page) == []
     page.evaluate("showSection('register-section')")
+    assert axe_violations(page) == []
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_axe_password_reset_and_verification(app, theme):
+    page, _ = app
+    set_theme(page, theme)
+    # Unverified-email banner with a status line
+    page.evaluate("state.user.email_verified = false; updateVerifyBanner();"
+                  "setNotice('verify-banner-status', 'We sent a new verification link')")
+    assert page.is_visible("#verify-banner")
+    assert axe_violations(page) == []
+    page.evaluate("setNotice('forgot-notice', 'If an account exists for that email, we sent a link.');"
+                  "showSection('forgot-password-section')")
+    assert axe_violations(page) == []
+    page.evaluate("showFormError(document.getElementById('reset-error'), 'This reset link has expired.');"
+                  "showSection('reset-password-section')")
+    assert axe_violations(page) == []
+    page.evaluate("document.getElementById('verify-email-continue').hidden = false;"
+                  "showSection('verify-email-section')")
+    assert axe_violations(page) == []
+    page.evaluate("setNotice('login-notice', 'Your password has been changed.'); showSection('login-section')")
     assert axe_violations(page) == []
 
 

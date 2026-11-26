@@ -15,6 +15,37 @@ from datetime import datetime
 import re
 
 
+def check_password_strength(v: str) -> str:
+    """
+    Validate password meets security requirements.
+
+    Requirements:
+    - At least 8 characters
+    - Contains uppercase letter
+    - Contains lowercase letter
+    - Contains digit
+    - Contains special character
+
+    Used by: RegisterRequest and ResetPasswordRequest
+    """
+    if len(v) < 8:
+        raise ValueError('Password must be at least 8 characters')
+
+    if not re.search(r'[A-Z]', v):
+        raise ValueError('Password must contain at least one uppercase letter')
+
+    if not re.search(r'[a-z]', v):
+        raise ValueError('Password must contain at least one lowercase letter')
+
+    if not re.search(r'\d', v):
+        raise ValueError('Password must contain at least one digit')
+
+    if not re.search(r'[!@#$%^&*(),.?":{}|<>_\-+=\[\]\\;/`~]', v):
+        raise ValueError('Password must contain at least one special character')
+
+    return v
+
+
 class RegisterRequest(BaseModel):
     """
     Request model for user registration.
@@ -30,32 +61,7 @@ class RegisterRequest(BaseModel):
     @field_validator('password')
     @classmethod
     def validate_password_strength(cls, v: str) -> str:
-        """
-        Validate password meets security requirements.
-        
-        Requirements:
-        - At least 8 characters
-        - Contains uppercase letter
-        - Contains lowercase letter
-        - Contains digit
-        - Contains special character
-        """
-        if len(v) < 8:
-            raise ValueError('Password must be at least 8 characters')
-        
-        if not re.search(r'[A-Z]', v):
-            raise ValueError('Password must contain at least one uppercase letter')
-        
-        if not re.search(r'[a-z]', v):
-            raise ValueError('Password must contain at least one lowercase letter')
-        
-        if not re.search(r'\d', v):
-            raise ValueError('Password must contain at least one digit')
-        
-        if not re.search(r'[!@#$%^&*(),.?":{}|<>_\-+=\[\]\\;/`~]', v):
-            raise ValueError('Password must contain at least one special character')
-        
-        return v
+        return check_password_strength(v)
 
 
 class LoginRequest(BaseModel):
@@ -118,3 +124,24 @@ class CSRFTokenResponse(BaseModel):
     Used by frontend to obtain CSRF token for authenticated requests.
     """
     csrf_token: str = Field(..., description="CSRF token")
+
+
+class ForgotPasswordRequest(BaseModel):
+    """Request model for asking for a password reset email."""
+    email: EmailStr = Field(..., description="Account email address")
+
+
+class ResetPasswordRequest(BaseModel):
+    """Request model for setting a new password with an emailed token."""
+    token: str = Field(..., min_length=1, max_length=256, description="Token from the reset email")
+    password: str = Field(..., min_length=8, max_length=128, description="New password")
+
+    @field_validator('password')
+    @classmethod
+    def validate_password_strength(cls, v: str) -> str:
+        return check_password_strength(v)
+
+
+class VerifyEmailRequest(BaseModel):
+    """Request model for confirming an email address with an emailed token."""
+    token: str = Field(..., min_length=1, max_length=256, description="Token from the verification email")

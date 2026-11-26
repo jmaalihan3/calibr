@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Calibr | Study Studio</title>
+    <title>Calibr</title>
     <script>
         // Apply the color theme before first paint (no light flash in dark mode).
         // Saved choice: 'light' | 'dark'; anything else follows the OS setting.
@@ -33,7 +33,7 @@
             apply();
         })();
     </script>
-    <link rel="stylesheet" href="/styles.css?v=study-studio-20">
+    <link rel="stylesheet" href="/styles.css?v=study-studio-21">
     <script>
         MathJax = {
             tex: {
@@ -53,8 +53,8 @@
 <body>
     <a class="skip-link" href="#main-content">Skip to main content</a>
     <div class="studio-layout">
-    <aside class="studio-sidebar" aria-label="About Study Studio">
-        <div class="studio-brand">Calibr<span>STUDY STUDIO</span></div>
+    <aside class="studio-sidebar" aria-label="Calibr">
+        <div class="studio-brand">Calibr</div>
         <nav class="studio-nav" aria-label="Main navigation">
             <button type="button" class="studio-study-link" onclick="showSection('resources-section')"><span aria-hidden="true">✦</span> Study Resources</button>
             <button type="button" class="studio-practice-link" onclick="showSection('home-section')"><span aria-hidden="true">✎</span> Practice</button>
@@ -79,7 +79,6 @@
                 <button type="button" id="onb-checklist-hide" class="onb-link">Hide checklist</button>
             </div>
         </section>
-        <p class="studio-note">Make room for what<br>you’re learning.</p>
         <div class="theme-switch" role="group" aria-label="Color theme">
             <button type="button" data-theme-choice="light" aria-pressed="false">Light</button>
             <button type="button" data-theme-choice="dark" aria-pressed="false">Dark</button>
@@ -89,17 +88,25 @@
     <main class="container" id="main-content" tabindex="-1">
         <header>
             <div class="header-content">
-                <div><p class="eyebrow">YOUR LEARNING WORKSPACE</p><h1>Study Studio</h1></div>
+                <div><h1>Calibr</h1></div>
                 <div id="auth-status" class="auth-status">
                     <!-- Auth status will be inserted here by JavaScript -->
                 </div>
             </div>
         </header>
 
+        <!-- Shown to logged-in users who haven't confirmed their email yet -->
+        <section id="verify-banner" class="verify-banner" aria-labelledby="verify-banner-text" hidden>
+            <p id="verify-banner-text">Please confirm your email address. We sent a link to <strong id="verify-banner-email"></strong>.</p>
+            <button type="button" id="resend-verification-btn" class="btn btn-secondary">Resend link</button>
+            <p id="verify-banner-status" class="verify-banner-status" role="status"></p>
+        </section>
+
         <!-- Login Section -->
         <section id="login-section" class="section">
             <div class="card auth-card">
                 <h2>Login</h2>
+                <p id="login-notice" class="auth-notice" role="status"></p>
                 <form id="login-form">
                     <div class="form-group">
                         <label for="login-email">Email</label>
@@ -111,6 +118,9 @@
                     </div>
                     <div id="login-error" class="error-message" role="alert" style="display: none;"></div>
                     <button type="submit" class="btn btn-primary">Login</button>
+                    <p class="auth-switch">
+                        <a href="#" id="show-forgot-password">Forgot your password?</a>
+                    </p>
                     <p class="auth-switch">
                         Don't have an account? <a href="#" id="show-register">Register here</a>
                     </p>
@@ -154,6 +164,67 @@
             </div>
         </section>
 
+        <!-- Forgot Password Section: ask for a reset link -->
+        <section id="forgot-password-section" class="section">
+            <div class="card auth-card">
+                <h2>Reset your password</h2>
+                <p class="auth-intro">Enter the email you registered with and we'll send you a link to choose a new password.</p>
+                <form id="forgot-password-form">
+                    <div class="form-group">
+                        <label for="forgot-email">Email</label>
+                        <input type="email" id="forgot-email" autocomplete="email" aria-describedby="forgot-error" required>
+                    </div>
+                    <div id="forgot-error" class="error-message" role="alert" style="display: none;"></div>
+                    <p id="forgot-notice" class="auth-notice" role="status"></p>
+                    <button type="submit" class="btn btn-primary">Send reset link</button>
+                    <p class="auth-switch">
+                        <a href="#" class="back-to-login">Back to login</a>
+                    </p>
+                </form>
+            </div>
+        </section>
+
+        <!-- Reset Password Section: opened from the emailed link -->
+        <section id="reset-password-section" class="section">
+            <div class="card auth-card">
+                <h2>Choose a new password</h2>
+                <form id="reset-password-form">
+                    <div class="form-group">
+                        <label for="reset-password">New password</label>
+                        <input type="password" id="reset-password" autocomplete="new-password" aria-describedby="reset-password-requirements reset-error" required>
+                        <div class="password-requirements" id="reset-password-requirements">
+                            <p>Password must contain:</p>
+                            <ul>
+                                <li>At least 8 characters</li>
+                                <li>One uppercase letter</li>
+                                <li>One lowercase letter</li>
+                                <li>One digit</li>
+                                <li>One special character (!@#$%^&*...)</li>
+                            </ul>
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label for="reset-password-confirm">Confirm new password</label>
+                        <input type="password" id="reset-password-confirm" autocomplete="new-password" aria-describedby="reset-error" required>
+                    </div>
+                    <div id="reset-error" class="error-message" role="alert" style="display: none;"></div>
+                    <button type="submit" class="btn btn-primary">Set new password</button>
+                    <p class="auth-switch">
+                        <a href="#" id="reset-request-new">Request a new link</a> · <a href="#" class="back-to-login">Back to login</a>
+                    </p>
+                </form>
+            </div>
+        </section>
+
+        <!-- Verify Email Section: opened from the emailed link -->
+        <section id="verify-email-section" class="section">
+            <div class="card auth-card">
+                <h2>Confirm your email</h2>
+                <p id="verify-email-status" role="status">Confirming your email…</p>
+                <button type="button" id="verify-email-continue" class="btn btn-primary" hidden>Continue</button>
+            </div>
+        </section>
+
         <!-- Home Section: Landing page with start button -->
         <section id="home-section" class="section active">
             <!-- Welcome card: offered once to new students (onboarding.js) -->
@@ -168,8 +239,7 @@
                 <p class="welcome-more"><button type="button" id="welcome-primer-btn" class="onb-link">Read how Calibr works first</button></p>
             </section>
             <div class="card">
-                <p class="eyebrow">A MOMENT TO PRACTICE</p>
-                <h2>A little practice. A clearer picture.</h2>
+                <h2>Practice</h2>
                 <p>Answer a few questions, estimate your confidence, and discover what to work on next.</p>
                 
                 <fieldset id="topic-picker" class="topic-picker">
@@ -292,7 +362,6 @@
         <!-- Study Resources: static directory, filled from STUDY_RESOURCES in resources.js -->
         <section id="resources-section" class="section">
             <div class="card resources">
-                <p class="eyebrow">STUDY RESOURCES</p>
                 <h2 id="resources-heading">Study Resources</h2>
                 <p class="resources-intro">Use these materials to revisit topics you’d like to strengthen. Start with Khan Academy; reach for the others when you want another explanation or a visual way in. Links open in a new tab.</p>
 
@@ -325,7 +394,6 @@
                 <!-- Performance History Charts -->
                 <div id="performance-history" class="performance-history" style="display: none;">
                     <h3>Performance History</h3>
-                    <p class="text-muted" style="margin-bottom: 15px;">Track your progress over time</p>
                     
                     <!-- Chart Toggle -->
                     <div class="chart-toggle" role="group" aria-label="Chart to show">
@@ -382,7 +450,6 @@
         <!-- Exam Section: Question display and answer selection -->
         <section id="exam-section" class="section">
             <div class="card">
-                <h2 class="practice-title">A little practice. A clearer picture.</h2>
                 <!-- Topic-level predictions, shown after the exam is built and before the first question. -->
                 <div id="topic-prediction-panel" class="modal" style="display: none;">
                     <div class="modal-content" role="group" aria-labelledby="topic-prediction-heading">
@@ -555,14 +622,13 @@
             <li><span>3</span> Estimate</li>
             <li><span>4</span> Review</li>
         </ol>
-        <p>Predict first.<br>Answer thoughtfully.<br>Estimate honestly.<br>Learn from the difference.</p>
     </aside>
     </div>
 
     <!-- Onboarding announcements (tour steps), outside every section so they are always heard -->
     <p id="onboarding-status" class="visually-hidden" role="status" aria-live="polite"></p>
 
-    <script src="/app.js?v=study-studio-20"></script>
+    <script src="/app.js?v=study-studio-21"></script>
     <script src="/onboarding.js?v=study-studio-20"></script>
     <script src="/resources.js?v=study-studio-20"></script>
 </body>

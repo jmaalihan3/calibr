@@ -54,9 +54,33 @@ class Config:
     # Rate limiting
     RATE_LIMIT_LOGIN = int(os.getenv("RATE_LIMIT_LOGIN", "5"))
     RATE_LIMIT_REGISTER = int(os.getenv("RATE_LIMIT_REGISTER", "3"))
-    
+    # Forgot-password, reset-password, verify-email and resend-verification
+    RATE_LIMIT_ACCOUNT_EMAIL = int(os.getenv("RATE_LIMIT_ACCOUNT_EMAIL", "5"))
+
     # Environment
     ENVIRONMENT = os.getenv("ENVIRONMENT", "development")
+
+    # Public address used to build links in emails. Never taken from the
+    # request's Host header: an attacker could otherwise point reset links
+    # at their own site.
+    APP_BASE_URL = (
+        os.getenv("APP_BASE_URL")
+        or os.getenv("RENDER_EXTERNAL_URL")
+        or "http://localhost:8000"
+    ).rstrip("/")
+
+    # Email links stay valid for this long
+    PASSWORD_RESET_TOKEN_MINUTES = int(os.getenv("PASSWORD_RESET_TOKEN_MINUTES", "30"))
+    EMAIL_VERIFICATION_TOKEN_HOURS = int(os.getenv("EMAIL_VERIFICATION_TOKEN_HOURS", "24"))
+
+    # Outgoing email (SMTP). With no SMTP_HOST, development prints emails to
+    # the console and production logs a warning without sending.
+    SMTP_HOST = os.getenv("SMTP_HOST")
+    SMTP_PORT = int(os.getenv("SMTP_PORT", "587"))
+    SMTP_USERNAME = os.getenv("SMTP_USERNAME")
+    SMTP_PASSWORD = os.getenv("SMTP_PASSWORD")
+    SMTP_USE_TLS = os.getenv("SMTP_USE_TLS", "true").lower() != "false"
+    EMAIL_FROM = os.getenv("EMAIL_FROM", "Calibr <no-reply@localhost>")
     
     @classmethod
     def is_production(cls) -> bool:

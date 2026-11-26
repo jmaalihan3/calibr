@@ -1,5 +1,5 @@
 /**
- * Calibr Study Studio - Onboarding
+ * Calibr - Onboarding
  *
  * Three parts, all driven by `calibr:*` events that app.js fires (emitStep):
  *

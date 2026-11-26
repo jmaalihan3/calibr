@@ -25,7 +25,8 @@ const state = {
     pendingTopicPrediction: false, // Whether the topic prediction panel is open
     // Authentication state
     user: null,                 // Current user object (null if not authenticated)
-    csrfToken: null            // CSRF token for authenticated requests
+    csrfToken: null,            // CSRF token for authenticated requests
+    resetToken: null            // Token from a password reset email link
 };
 
 // API base URL
@@ -70,6 +71,9 @@ function init() {
         e.preventDefault();
         showSection('login-section');
     });
+    
+    // Authentication: Forgot / reset password and email verification
+    setupAccountEmailFlows();
     
     // Home section: Topic picker and start exam button
     document.getElementById('topic-options').addEventListener('change', updateStartButton);
@@ -134,8 +138,12 @@ function init() {
     // Assessment notes on the results page
     setupNotes();
     
-    // Check authentication status on page load
-    checkAuthStatus();
+    // Check authentication status on page load, then act on any link
+    // from a password reset or verification email
+    const emailLink = readEmailLink();
+    checkAuthStatus(!emailLink).then(() => {
+        if (emailLink) handleEmailLink(emailLink);
+    });
     
     console.log('Application initialized');
 }
@@ -144,6 +152,9 @@ function init() {
 const SECTION_TITLES = {
     'login-section': 'Login',
     'register-section': 'Register',
+    'forgot-password-section': 'Reset password',
+    'reset-password-section': 'Choose a new password',
+    'verify-email-section': 'Confirm your email',
     'home-section': 'Practice',
     'history-section': 'Exam history',
     'exam-section': 'Exam',
@@ -179,7 +190,7 @@ function showSection(sectionId, moveFocus = true) {
     // Show target section
     const section = document.getElementById(sectionId);
     section.classList.add('active');
-    document.title = `${SECTION_TITLES[sectionId] || 'Study Studio'} | Calibr Study Studio`;
+    document.title = `${SECTION_TITLES[sectionId] || 'Calibr'} | Calibr`;
     
     if (moveFocus) {
         // First visible heading (a section can hold hidden panels with their own h2)
@@ -1432,8 +1443,9 @@ function showError(message) {
 /**
  * Check authentication status on page load.
  * If authenticated, shows home section. Otherwise shows login.
+ * Pass showLanding = false to only load the user (an email link picks the screen).
  */
-async function checkAuthStatus() {
+async function checkAuthStatus(showLanding = true) {
     try {
         const response = await fetch(`${API_BASE}/auth/me`, {
             credentials: 'include'
@@ -1454,15 +1466,15 @@ async function checkAuthStatus() {
             
             // Update UI
             updateAuthStatus();
-            showSection('home-section', false);
+            if (showLanding) showSection('home-section', false);
         } else {
             // Not authenticated - show login
-            showSection('login-section', false);
+            if (showLanding) showSection('login-section', false);
             emitStep('auth', { user: null });
         }
     } catch (error) {
         console.error('Error checking auth status:', error);
-        showSection('login-section', false);
+        if (showLanding) showSection('login-section', false);
         emitStep('auth', { user: null });
     }
 }
@@ -1500,6 +1512,7 @@ function updateAuthStatus() {
             viewHistoryFromResultsBtn.style.display = 'none';
         }
     }
+    updateVerifyBanner();
     emitStep('auth', { user: state.user });
 }
 
@@ -1519,6 +1532,7 @@ async function handleLogin(e) {
     submitBtn.disabled = true;
     submitBtn.textContent = 'Logging in...';
     errorDiv.style.display = 'none';
+    setNotice('login-notice', '');
     
     try {
         const response = await fetch(`${API_BASE}/auth/login`, {
@@ -1597,7 +1611,7 @@ async function handleRegister(e) {
         
         if (response.ok) {
             // Registration successful - show login form
-            alert('Registration successful! Please log in.');
+            setNotice('login-notice', `Account created. We sent a link to ${email} to confirm your email. Log in to continue.`);
             showSection('login-section');
             
             // Pre-fill email in login form
@@ -1624,6 +1638,249 @@ async function handleRegister(e) {
     } finally {
         submitBtn.disabled = false;
         submitBtn.textContent = 'Register';
+    }
+}
+
+
+/**
+ * Turn an error response body into readable text.
+ * FastAPI validation errors arrive as a list of {msg}.
+ */
+function errorDetailText(error, fallback) {
+    if (error && Array.isArray(error.detail)) {
+        return error.detail.map(err => String(err.msg).replace(/^Value error, /, '')).join(', ');
+    }
+    return (error && error.detail) || fallback;
+}
+
+
+/**
+ * Show (or with an empty message, clear) a status line such as #login-notice.
+ */
+function setNotice(id, message) {
+    const el = document.getElementById(id);
+    if (el) el.textContent = message;
+}
+
+
+function showFormError(errorDiv, message) {
+    errorDiv.textContent = message;
+    errorDiv.style.display = 'block';
+}
+
+
+/**
+ * Wire up the forgot-password, reset-password and email-verification screens.
+ */
+function setupAccountEmailFlows() {
+    document.getElementById('show-forgot-password').addEventListener('click', (e) => {
+        e.preventDefault();
+        // Carry over an email already typed into the login form
+        document.getElementById('forgot-email').value = document.getElementById('login-email').value;
+        setNotice('forgot-notice', '');
+        document.getElementById('forgot-error').style.display = 'none';
+        showSection('forgot-password-section');
+    });
+    document.querySelectorAll('.back-to-login').forEach(link => link.addEventListener('click', (e) => {
+        e.preventDefault();
+        showSection('login-section');
+    }));
+    document.getElementById('reset-request-new').addEventListener('click', (e) => {
+        e.preventDefault();
+        setNotice('forgot-notice', '');
+        showSection('forgot-password-section');
+    });
+    document.getElementById('forgot-password-form').addEventListener('submit', handleForgotPassword);
+    document.getElementById('reset-password-form').addEventListener('submit', handleResetPassword);
+    document.getElementById('resend-verification-btn').addEventListener('click', handleResendVerification);
+    document.getElementById('verify-email-continue').addEventListener('click', () => {
+        showSection(state.user ? 'home-section' : 'login-section');
+    });
+}
+
+
+/**
+ * Read a password reset or verification link (#reset-password?token=... or
+ * #verify-email?token=...) and remove the token from the address bar so it
+ * isn't left in browser history.
+ */
+function readEmailLink() {
+    const match = window.location.hash.match(/^#(reset-password|verify-email)\?(.*)$/);
+    if (!match) return null;
+    const token = new URLSearchParams(match[2]).get('token');
+    history.replaceState(null, '', window.location.pathname + window.location.search);
+    return token ? { kind: match[1], token } : null;
+}
+
+
+function handleEmailLink(link) {
+    if (link.kind === 'reset-password') {
+        state.resetToken = link.token;
+        document.getElementById('reset-password-form').reset();
+        document.getElementById('reset-error').style.display = 'none';
+        showSection('reset-password-section');
+    } else {
+        verifyEmail(link.token);
+    }
+}
+
+
+async function handleForgotPassword(e) {
+    e.preventDefault();
+    const email = document.getElementById('forgot-email').value;
+    const errorDiv = document.getElementById('forgot-error');
+    const submitBtn = e.target.querySelector('button[type="submit"]');
+
+    submitBtn.disabled = true;
+    submitBtn.textContent = 'Sending...';
+    errorDiv.style.display = 'none';
+    setNotice('forgot-notice', '');
+
+    try {
+        const response = await fetch(`${API_BASE}/auth/forgot-password`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email })
+        });
+        const data = await response.json();
+        if (response.ok) {
+            setNotice('forgot-notice', `${data.message} Check your inbox (and spam folder). The link works for a limited time.`);
+        } else {
+            showFormError(errorDiv, errorDetailText(data, 'Could not send the reset link. Please try again.'));
+            document.getElementById('forgot-email').focus();
+        }
+    } catch (error) {
+        console.error('Forgot password error:', error);
+        showFormError(errorDiv, 'Network error. Please try again.');
+    } finally {
+        submitBtn.disabled = false;
+        submitBtn.textContent = 'Send reset link';
+    }
+}
+
+
+async function handleResetPassword(e) {
+    e.preventDefault();
+    const password = document.getElementById('reset-password').value;
+    const confirmInput = document.getElementById('reset-password-confirm');
+    const errorDiv = document.getElementById('reset-error');
+    const submitBtn = e.target.querySelector('button[type="submit"]');
+
+    if (password !== confirmInput.value) {
+        showFormError(errorDiv, 'Passwords do not match. Re-enter the same password in Confirm new password.');
+        confirmInput.setAttribute('aria-invalid', 'true');
+        confirmInput.focus();
+        return;
+    }
+    confirmInput.removeAttribute('aria-invalid');
+
+    if (!state.resetToken) {
+        showFormError(errorDiv, 'This page needs the link from your reset email. Request a new link to continue.');
+        return;
+    }
+
+    submitBtn.disabled = true;
+    submitBtn.textContent = 'Saving...';
+    errorDiv.style.display = 'none';
+
+    try {
+        const response = await fetch(`${API_BASE}/auth/reset-password`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ token: state.resetToken, password })
+        });
+        const data = await response.json();
+        if (response.ok) {
+            // The server logged out every session, including this one
+            state.resetToken = null;
+            state.user = null;
+            state.csrfToken = null;
+            updateAuthStatus();
+            e.target.reset();
+            setNotice('login-notice', 'Your password has been changed. Log in with your new password.');
+            showSection('login-section');
+        } else {
+            if (response.status === 400) state.resetToken = null; // token is spent or expired
+            showFormError(errorDiv, errorDetailText(data, 'Could not reset the password. Please try again.'));
+            document.getElementById('reset-password').focus();
+        }
+    } catch (error) {
+        console.error('Reset password error:', error);
+        showFormError(errorDiv, 'Network error. Please try again.');
+    } finally {
+        submitBtn.disabled = false;
+        submitBtn.textContent = 'Set new password';
+    }
+}
+
+
+async function verifyEmail(token) {
+    const status = document.getElementById('verify-email-status');
+    const continueBtn = document.getElementById('verify-email-continue');
+    status.textContent = 'Confirming your email…';
+    continueBtn.hidden = true;
+    showSection('verify-email-section');
+
+    try {
+        const response = await fetch(`${API_BASE}/auth/verify-email`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ token })
+        });
+        const data = await response.json();
+        if (response.ok) {
+            status.textContent = 'Thanks, your email is confirmed.';
+            if (state.user) {
+                state.user.email_verified = true;
+                updateVerifyBanner();
+            }
+        } else {
+            status.textContent = errorDetailText(data, 'This verification link is invalid or has expired.');
+        }
+    } catch (error) {
+        console.error('Verify email error:', error);
+        status.textContent = 'Network error. Please open the link again.';
+    }
+    continueBtn.textContent = state.user ? 'Continue to practice' : 'Continue to login';
+    continueBtn.hidden = false;
+}
+
+
+/**
+ * Show the "confirm your email" banner to logged-in users who haven't yet.
+ */
+function updateVerifyBanner() {
+    const banner = document.getElementById('verify-banner');
+    if (!banner) return;
+    const needsVerify = !!(state.user && !state.user.email_verified);
+    banner.hidden = !needsVerify;
+    if (needsVerify) {
+        document.getElementById('verify-banner-email').textContent = state.user.email;
+    } else {
+        setNotice('verify-banner-status', '');
+    }
+}
+
+
+async function handleResendVerification() {
+    const btn = document.getElementById('resend-verification-btn');
+    btn.disabled = true;
+    setNotice('verify-banner-status', '');
+    try {
+        const response = await fetch(`${API_BASE}/auth/resend-verification`, {
+            method: 'POST',
+            headers: { 'X-CSRF-Token': state.csrfToken || '' },
+            credentials: 'include'
+        });
+        const data = await response.json();
+        setNotice('verify-banner-status', response.ok
+            ? data.message
+            : errorDetailText(data, 'Could not send a new link. Please try again later.'));
+    } catch (error) {
+        console.error('Resend verification error:', error);
+        setNotice('verify-banner-status', 'Network error. Please try again.');
+    } finally {
+        btn.disabled = false;
     }
 }
 

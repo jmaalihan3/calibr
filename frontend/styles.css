@@ -1,5 +1,5 @@
 /*
- * Calibr - Study Studio Styles
+ * Calibr - Styles
  * 
  * Design principles:
  * - Warm paper surfaces and forest-green accents
@@ -1522,12 +1522,11 @@ header h1 {
     }
 }
 
-/* Study Studio: paper workspace, navigation rail, and session guide. */
+/* Paper workspace, navigation rail, and session guide. */
 body { background: var(--studio-paper); }
 .studio-layout { display: grid; grid-template-columns: 228px minmax(0, 1fr); min-height: 100vh; }
 .studio-sidebar { background: var(--studio-sidebar); color: var(--studio-sidebar-ink); border-right: 1px solid var(--studio-sidebar-edge); padding: 36px 20px; display: flex; flex-direction: column; gap: 52px; }
 .studio-brand { font: 2.6rem Georgia, serif; letter-spacing: -1px; padding: 0 12px; }
-.studio-brand span { display: block; margin-top: 8px; font: 0.65rem system-ui, sans-serif; letter-spacing: 3px; }
 .studio-nav { display: grid; gap: 12px; }
 .studio-nav button, .studio-nav a { display: flex; gap: 16px; align-items: center; width: 100%; padding: 14px 16px; border: 0; border-radius: 7px; background: transparent; color: var(--studio-sidebar-ink); font: 1rem/1.4 system-ui, sans-serif; text-decoration: none; cursor: pointer; text-align: left; }
 .studio-nav span { font-size: 1.5rem; width: 24px; text-align: center; }
@@ -1538,7 +1537,6 @@ body { background: var(--studio-paper); }
 .studio-layout:has(#history-section.active) #view-history-link { background: var(--studio-sidebar-active); }
 .studio-nav .studio-results-link { display: none; }
 .studio-layout:has(#results-details .question-card) .studio-results-link { display: flex; }
-.studio-note { margin-top: auto; padding: 40px 12px 0; font: italic 1.1rem/1.6 Georgia, serif; color: var(--studio-sidebar-note); }
 .container { width: 100%; max-width: 1200px; padding: 30px 44px 56px; min-width: 0; }
 header { text-align: left; padding: 0 0 20px; margin-bottom: 32px; border-bottom: 1px solid var(--studio-line); }
 .header-content { max-width: none; gap: 20px; flex-wrap: wrap; }
@@ -1571,7 +1569,6 @@ header h1 { font: 1.6rem/1.2 Georgia, serif; color: var(--studio-ink); }
 .btn-chart.active { color: var(--studio-on-accent); }
 .studio-layout:has(#exam-section.active) header { display: none; }
 #exam-section > .card { padding: 0; background: transparent; border: 0; animation: none; }
-.card .practice-title { font-size: clamp(1.8rem, 2.5vw, 2.5rem); margin-bottom: 22px; }
 #question-header { display: block; padding: 0; border: 0; margin-bottom: 32px; }
 #question-counter { color: var(--studio-ink); font-size: 0.95rem; }
 #question-progress { display: block; width: 100%; height: 11px; margin-top: 14px; border: 0; border-radius: 10px; overflow: hidden; background: var(--studio-track); accent-color: var(--studio-forest); }
@@ -1617,7 +1614,6 @@ input[type="radio"], input[type="range"] { accent-color: var(--studio-forest); }
 .session-steps li { display: flex; align-items: center; gap: 14px; }
 .session-steps span { width: 30px; height: 30px; display: grid; place-items: center; border: 1px solid var(--studio-line-hover); border-radius: 50%; }
 .session-steps li:nth-child(2) span { background: var(--studio-forest); color: var(--studio-on-accent); }
-.session-sidebar p { margin-top: 40px; font-size: 0.8rem; color: var(--studio-muted); line-height: 1.8; }
 .studio-layout:has(#confidence-modal[style*="block"]) .session-steps li:nth-child(2) span { background: transparent; color: var(--studio-ink); }
 .studio-layout:has(#confidence-modal[style*="block"]) .session-steps li:nth-child(3) span { background: var(--studio-forest); color: var(--studio-on-accent); }
 @media (max-width: 1100px) {
@@ -1629,8 +1625,6 @@ input[type="radio"], input[type="range"] { accent-color: var(--studio-forest); }
     .studio-layout, .studio-layout:has(#exam-section.active) { display: block; }
     .studio-sidebar { padding: 18px 20px; gap: 18px; border-right: 0; border-bottom: 1px solid var(--studio-sidebar-edge); }
     .studio-brand { font-size: 1.8rem; padding: 0; }
-    .studio-brand span { display: inline; margin-left: 14px; font-size: 0.6rem; letter-spacing: 2px; }
-    .studio-note { display: none; }
     .studio-nav { display: flex; flex-wrap: wrap; gap: 6px; }
     .studio-nav button, .studio-nav a { width: auto; padding: 8px 12px; font-size: 0.85rem; min-height: 44px; }
     .studio-nav span { font-size: 1.1rem; width: auto; }
@@ -1640,7 +1634,7 @@ input[type="radio"], input[type="range"] { accent-color: var(--studio-forest); }
     header { margin-bottom: 24px; }
     .header-content { align-items: flex-start; gap: 12px; }
     .card, #home-section > .card { padding: 24px 20px; }
-    .card h2, .card .practice-title { font-size: 1.65rem; }
+    .card h2 { font-size: 1.65rem; }
     #question-text { font-size: 1.35rem; }
     #history-section > .card > div:first-child { flex-wrap: wrap; gap: 12px; }
     #exam-actions .btn, #results-actions .btn { width: 100%; }
@@ -2007,7 +2001,7 @@ input[type="radio"], input[type="range"] { accent-color: var(--studio-forest); }
 }
 
 /* Theme switch (sidebar foot): Light / Dark / Auto */
-.theme-switch { display: flex; gap: 2px; margin: 20px 12px 0; padding: 3px; border-radius: 9px; background: color-mix(in srgb, var(--studio-sidebar-ink) 8%, transparent); }
+.theme-switch { display: flex; gap: 2px; margin: auto 12px 0; padding: 3px; border-radius: 9px; background: color-mix(in srgb, var(--studio-sidebar-ink) 8%, transparent); }
 .theme-switch button { flex: 1; min-height: 36px; padding: 4px 8px; border: 0; border-radius: 7px; background: transparent; color: var(--studio-sidebar-ink); font: 0.8rem/1.2 system-ui, sans-serif; cursor: pointer; }
 .theme-switch button:hover { background: color-mix(in srgb, var(--studio-sidebar-ink) 14%, transparent); }
 .theme-switch button[aria-pressed="true"] { background: color-mix(in srgb, var(--studio-sidebar-ink) 24%, transparent); font-weight: 600; }
@@ -2265,3 +2259,42 @@ html { scroll-padding-bottom: 96px; }
     .resource-mapping tbody th { font-size: 1rem; margin-bottom: 4px; }
     .resource-mapping td::before { content: attr(data-label); display: block; margin-top: 6px; font-size: 0.75rem; font-weight: 600; letter-spacing: 0.04em; color: var(--studio-subtle); }
 }
+
+/* ==========================================================================
+   Account emails: password reset and email verification
+   ========================================================================== */
+
+/* Success / info lines on the auth cards; empty ones take no space */
+.auth-notice:empty { display: none; }
+.auth-notice {
+    margin: 0 0 20px;
+    padding: 12px 14px;
+    border: 1px solid var(--studio-accent-edge);
+    border-left: 4px solid var(--studio-forest);
+    border-radius: 6px;
+    background: var(--studio-accent-wash);
+    color: var(--studio-ink);
+}
+#forgot-password-form .auth-notice { margin: 15px 0 20px; }
+.auth-intro { margin: 8px 0 20px; color: var(--studio-muted); }
+#verify-email-status { margin: 12px 0 20px; color: var(--studio-ink); }
+
+/* "Confirm your email" banner for logged-in, unverified users */
+.verify-banner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 16px;
+    margin: -12px 0 24px;
+    padding: 12px 16px;
+    border: 1px solid var(--studio-line);
+    border-left: 4px solid var(--studio-amber);
+    border-radius: 8px;
+    background: var(--studio-amber-wash);
+    color: var(--studio-ink);
+}
+.verify-banner[hidden] { display: none; }
+.verify-banner > p:first-child { flex: 1 1 260px; margin: 0; }
+.verify-banner .btn { min-height: 44px; }
+.verify-banner-status { flex-basis: 100%; margin: 0; font-size: 0.9rem; }
+.verify-banner-status:empty { display: none; }

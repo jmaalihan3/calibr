@@ -281,10 +281,29 @@ def init_db():
         
         # Create index on user_id for session cleanup
         cursor.execute("""
-            CREATE INDEX IF NOT EXISTS idx_sessions_user_id 
+            CREATE INDEX IF NOT EXISTS idx_sessions_user_id
             ON sessions (user_id)
         """)
-        
+
+        # One-time tokens sent by email (purpose 'password_reset' or
+        # 'email_verification'). Only the SHA-256 hash of each token is stored.
+        cursor.execute(f"""
+            CREATE TABLE IF NOT EXISTS auth_tokens (
+                id {uuid_type if not DATABASE_URL else 'UUID PRIMARY KEY DEFAULT gen_random_uuid()'},
+                user_id {text_type if not DATABASE_URL else 'UUID'} NOT NULL,
+                token_hash {text_type} NOT NULL UNIQUE,
+                purpose {text_type} NOT NULL,
+                created_at {timestamp_type},
+                expires_at TIMESTAMP NOT NULL,
+                used_at TIMESTAMP,
+                FOREIGN KEY (user_id) REFERENCES users (id)
+            )
+        """)
+        cursor.execute("""
+            CREATE INDEX IF NOT EXISTS idx_auth_tokens_user_purpose
+            ON auth_tokens (user_id, purpose)
+        """)
+
         # Question bank table
         cursor.execute(f"""
             CREATE TABLE IF NOT EXISTS questions (
@@ -1435,6 +1454,124 @@ def revoke_all_user_sessions(user_id: str):
         
         cursor.execute(
             f"UPDATE sessions SET revoked = TRUE WHERE user_id = {placeholder}",
+            (user_id,)
+        )
+
+
+# ============================================================================
+# Email Token Functions (password reset, email verification)
+# ============================================================================
+
+def create_auth_token(user_id: str, token_hash: str, purpose: str, expires_at: datetime):
+    """
+    Store a new one-time email token, cancelling the user's earlier unused
+    tokens for the same purpose so only the newest link works.
+
+    Args:
+        user_id: User UUID
+        token_hash: SHA-256 hash of the raw token (the raw token is only emailed)
+        purpose: 'password_reset' or 'email_verification'
+        expires_at: When the token stops working
+
+    Used by: auth router forgot-password, register and resend-verification
+    """
+    with get_db() as conn:
+        cursor = conn.cursor()
+        p = "%s" if DATABASE_URL else "?"
+        now = datetime.now().isoformat()
+
+        cursor.execute(
+            f"UPDATE auth_tokens SET used_at = {p} "
+            f"WHERE user_id = {p} AND purpose = {p} AND used_at IS NULL",
+            (now, user_id, purpose)
+        )
+        if DATABASE_URL:
+            cursor.execute(
+                f"INSERT INTO auth_tokens (user_id, token_hash, purpose, expires_at) "
+                f"VALUES ({p}, {p}, {p}, {p})",
+                (user_id, token_hash, purpose, expires_at.isoformat())
+            )
+        else:
+            cursor.execute(
+                f"INSERT INTO auth_tokens (id, user_id, token_hash, purpose, expires_at) "
+                f"VALUES ({p}, {p}, {p}, {p}, {p})",
+                (str(uuid.uuid4()), user_id, token_hash, purpose, expires_at.isoformat())
+            )
+
+
+def consume_auth_token(token_hash: str, purpose: str) -> Optional[str]:
+    """
+    Use up a one-time email token.
+
+    Succeeds only if the token exists, has this purpose, has not expired and
+    has not been used. The used_at check in the UPDATE makes this safe when two
+    requests race with the same token: only one of them gets the user ID.
+
+    Returns:
+        The token's user ID, or None if the token is not valid
+    """
+    with get_db() as conn:
+        cursor = conn.cursor()
+        p = "%s" if DATABASE_URL else "?"
+
+        cursor.execute(
+            f"SELECT id, user_id, expires_at, used_at FROM auth_tokens "
+            f"WHERE token_hash = {p} AND purpose = {p}",
+            (token_hash, purpose)
+        )
+        row = cursor.fetchone()
+        if not row or row['used_at'] is not None:
+            return None
+
+        expires_at = row['expires_at']
+        if isinstance(expires_at, str):
+            expires_at = datetime.fromisoformat(expires_at)
+        if datetime.now() >= expires_at:
+            return None
+
+        cursor.execute(
+            f"UPDATE auth_tokens SET used_at = {p} WHERE id = {p} AND used_at IS NULL",
+            (datetime.now().isoformat(), row['id'])
+        )
+        if cursor.rowcount != 1:
+            return None
+        return str(row['user_id'])
+
+
+def invalidate_auth_tokens(user_id: str, purpose: str):
+    """Cancel all of a user's unused tokens for one purpose."""
+    with get_db() as conn:
+        cursor = conn.cursor()
+        p = "%s" if DATABASE_URL else "?"
+        cursor.execute(
+            f"UPDATE auth_tokens SET used_at = {p} "
+            f"WHERE user_id = {p} AND purpose = {p} AND used_at IS NULL",
+            (datetime.now().isoformat(), user_id, purpose)
+        )
+
+
+def update_user_password(user_id: str, password_hash: str):
+    """
+    Replace a user's password hash.
+
+    Callers should also revoke the user's sessions (see revoke_all_user_sessions).
+    """
+    with get_db() as conn:
+        cursor = conn.cursor()
+        p = "%s" if DATABASE_URL else "?"
+        cursor.execute(
+            f"UPDATE users SET password_hash = {p} WHERE id = {p}",
+            (password_hash, user_id)
+        )
+
+
+def mark_email_verified(user_id: str):
+    """Record that the user has proved they control their email address."""
+    with get_db() as conn:
+        cursor = conn.cursor()
+        p = "%s" if DATABASE_URL else "?"
+        cursor.execute(
+            f"UPDATE users SET email_verified = TRUE WHERE id = {p}",
             (user_id,)
         )
 
