@@ -3034,6 +3034,26 @@ function saveNoteDraft() {
 
 
 let newNotePicker = null;   // "Related to" picker on the bottom new-note form
+
+
+/** Reflection prompt shown in an empty note box, matched to what the note is about. */
+const NOTE_SCOPE_PROMPTS = {
+    assessment: 'How did your results compare with your expectations? Which strategies or approaches were effective?',
+    topic: 'What concepts would you like to revisit? How do the concepts relate within this topic?',
+    question: 'Did the explanation match your reasoning? What influenced your confidence in this answer?'
+};
+
+function noteScopePrompt(value) {
+    if (value && value.startsWith('question:')) return NOTE_SCOPE_PROMPTS.question;
+    if (value && value.startsWith('topic:')) return NOTE_SCOPE_PROMPTS.topic;
+    return NOTE_SCOPE_PROMPTS.assessment;   // general, accuracy, calibration
+}
+
+/** Match the bottom form's prompt to its "Related to" choice. */
+function updateNotePlaceholder() {
+    const value = newNotePicker ? newNotePicker.value : 'general';
+    document.getElementById('note-content').placeholder = noteScopePrompt(value);
+}
 let editNotePicker = null;  // "Move to" picker on the note being moved
 
 
@@ -3150,7 +3170,7 @@ function setupNotes() {
     const textarea = document.getElementById('note-content');
     newNotePicker = createAssociationPicker(document.getElementById('note-association'), {
         labelledBy: 'note-association-label',
-        onChange: saveNoteDraft
+        onChange: () => { saveNoteDraft(); updateNotePlaceholder(); }
     });
 
     textarea.addEventListener('input', () => { saveNoteDraft(); updateAddNoteButton(); });
@@ -3329,6 +3349,7 @@ async function loadNotesForResults(data) {
     if (!sameAttempt) document.getElementById('notes-dropdown').open = Boolean(draft.content.trim());
     document.getElementById('note-content').value = draft.content;
     newNotePicker.set(draft.association);
+    updateNotePlaceholder();
     updateAddNoteButton();
     section.hidden = false;
     renderAllNotes();
@@ -3377,6 +3398,7 @@ async function addNote() {
         notesState.notes.push(note);
         textarea.value = '';
         newNotePicker.set('general');
+        updateNotePlaceholder();
         Object.assign(attemptDraft(examId), { content: '', association: 'general' });
         notesState.busy = false;
         renderAllNotes();
@@ -3601,7 +3623,7 @@ function inlineComposerHTML(anchor, prompt) {
         <div class="note-composer">
             <label for="${uid}" class="visually-hidden">${escapeHtml(prompt)}</label>
             <textarea id="${uid}" class="note-textarea note-compose-text" data-note-compose="${a}" rows="3" maxlength="5000"
-                placeholder="What did you notice here? What would you like to revisit?">${escapeHtml(draft.content)}</textarea>
+                placeholder="${escapeAttr(noteScopePrompt(anchor))}">${escapeHtml(draft.content)}</textarea>
             <div class="note-actions">
                 <span class="note-composer-hint">Pinned to ${escapeHtml(anchorShortLabel(anchor))}</span>
                 <button type="button" class="btn btn-primary" data-note-add="${a}"
