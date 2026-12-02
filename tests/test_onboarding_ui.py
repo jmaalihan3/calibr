@@ -108,6 +108,16 @@ def coach_count(page):
     return page.text_content(".onb-coach .onb-coach-count")
 
 
+def coach_body(page):
+    return " ".join(page.locator(".onb-coach .onb-coach-body").all_inner_texts())
+
+
+def coach_why(page):
+    text = page.inner_text(".onb-coach .onb-why")
+    assert text.startswith("Why: ")
+    return text
+
+
 def answer(page, option, confidence):
     page.check(f"#option-{option}")
     page.fill("#confidence-number", str(confidence))
@@ -124,6 +134,8 @@ def test_new_student_takes_the_whole_tour(make_page):
 
     page.wait_for_selector("#welcome-card:not([hidden])")
     assert "Unit 3: Summarizing quantitative data" in page.inner_text("#welcome-text")
+    assert "Calibr is a statistics practice app" in page.inner_text("#welcome-card")
+    assert page.inner_text("#welcome-card .onb-why").startswith("Why it helps:")
     assert page.is_hidden("#onb-checklist")
 
     page.click("#welcome-start-btn")
@@ -131,6 +143,9 @@ def test_new_student_takes_the_whole_tour(make_page):
     # Step 2: one topic and three questions preset; the coach mark takes focus
     # only here, because the button that was pressed is gone
     assert coach_count(page).startswith("Step 2 of 8")
+    assert "Focusing on a few topics" in coach_why(page)
+    # The reason is announced too, not only shown
+    page.wait_for_function("document.getElementById('onboarding-status').textContent.includes('Why: Focusing')")
     assert focused_id(page) == "onb-coach-title"
     assert page.evaluate("[...document.querySelectorAll('#topic-options input')].map(b => b.checked)") == [True, False]
     assert page.input_value("#num-questions") == "3"
@@ -140,16 +155,19 @@ def test_new_student_takes_the_whole_tour(make_page):
     page.wait_for_selector("#topic-prediction-panel .onb-coach")
     assert api.start_body == {"num_questions": 3, "units": ["3"], "guided": True}
     assert coach_count(page).startswith("Step 3 of 8")
+    assert "how well you think you know each topic" in coach_why(page)
     # The app's own focus move stands: the first prediction slider
     assert page.evaluate("document.activeElement.classList.contains('topic-prediction-slider')")
 
     page.click("#confirm-topic-predictions-btn")
     page.wait_for_selector("#question-content .onb-coach")
     assert coach_count(page).startswith("Step 4 of 8")
+    assert "feedback on one question" in coach_why(page)
     assert focused_id(page) == "question-text"
 
     page.check("#option-1")
     assert coach_count(page).startswith("Step 5 of 8")
+    assert "lucky guess" in coach_why(page)
     assert page.locator(".onb-coach").count() == 1
     assert page.evaluate("document.activeElement.id") == "option-1"  # not moved by the tour
     coach_text = page.inner_text(".onb-coach")
@@ -168,18 +186,23 @@ def test_new_student_takes_the_whole_tour(make_page):
     answer(page, 0, 30)
     page.click("#submit-btn")
     assert coach_count(page).startswith("Step 6 of 8")
+    assert "Your first prediction was about the topics" in coach_why(page)
 
     page.click("#confirm-prediction-btn")
     page.wait_for_selector("#score-summary .onb-coach")
     assert coach_count(page).startswith("Step 7 of 8")
     assert focused_id(page) == "results-heading"
-    body = page.inner_text(".onb-coach .onb-coach-body")
+    assert "how well your confidence matched your results" in coach_why(page)
+    body = coach_body(page)
     # Confidence 80/65/30 on right/right/wrong: average 58.3% vs 66.7% correct
     assert "Bias −0.08 is the same 8-point gap" in body
-    assert "With 3 questions this is a rough first reading" in body
+    assert "your results were better than your confidence suggested" in body
+    assert body.startswith("With 3 questions this is a rough first reading")  # before any advice
 
     page.click(".onb-coach button:has-text('Next')")
     assert coach_count(page).startswith("Step 8 of 8")
+    assert "Confident miss" not in coach_body(page)  # the one wrong answer was rated low
+    assert "Explanations can help" in coach_why(page)
     assert focused_id(page) == "onb-coach-title"
     page.click(".onb-coach button:has-text('Finish tour')")
     assert page.locator(".onb-coach").count() == 0
@@ -188,6 +211,92 @@ def test_new_student_takes_the_whole_tour(make_page):
     assert page.is_visible("#onb-checklist")
     assert set(api.state["seen_tips"]) >= {"topic-predictions", "confidence", "score-prediction", "calibration", "notes"}
     assert page.evaluate("document.activeElement.classList.contains('results-topics-label')")
+
+
+@pytest.mark.parametrize("answers, advice, verdict, confident_miss", [
+    # (option, confidence) per question; the right options are 1, 2, 1
+    ([(0, 90), (0, 80), (0, 70)], "more sure than your results support", "Overconfident", True),
+    ([(0, 60), (0, 60), (0, 60)], "more sure than your results support", "Overconfident", False),
+    ([(1, 80), (2, 70), (1, 60)], "better than your confidence suggested", "Slightly underconfident", False),
+    ([(1, 100), (2, 100), (0, 0)], "your average confidence matched your score", "Well calibrated", False),
+    ([(1, 70), (2, 60), (0, 70)], "highs and lows can cancel out", "Well calibrated", True),
+])
+def test_results_steps_match_the_results(make_page, answers, advice, verdict, confident_miss):
+    page = make_page(OnboardingApi(state=onboarding_state()))
+    page.click("#welcome-start-btn")
+    page.click("#start-btn")
+    page.click("#confirm-topic-predictions-btn")
+    for i, (option, confidence) in enumerate(answers):
+        if i:
+            page.click("#next-btn")
+        answer(page, option, confidence)
+    page.click("#submit-btn")
+    page.click("#confirm-prediction-btn")
+    page.wait_for_selector("#score-summary .onb-coach")
+
+    # The advice agrees with the Bias verdict shown on the page
+    assert advice in coach_body(page)
+    assert page.locator("#score-summary .calib-item .verdict").last.inner_text() == verdict
+
+    page.click(".onb-coach button:has-text('Next')")
+    assert page.locator(".confident-miss").count() == (sum(c >= 70 for o, c in answers if o == 0))
+    assert ("Confident miss" in coach_body(page)) is confident_miss
+    assert ("confident miss" in coach_why(page)) is confident_miss
+    assert axe_violations(page) == []
+
+
+def test_tour_has_no_sideways_scroll_on_a_small_phone(make_page):
+    page = make_page(OnboardingApi(state=onboarding_state()), width=320, height=640)
+    page.click("#welcome-start-btn")
+    page.click("#start-btn")
+    page.wait_for_selector("#topic-prediction-panel .onb-coach")
+    assert_no_horizontal_scroll(page, "step 3")
+    page.click("#confirm-topic-predictions-btn")
+    page.wait_for_selector("#question-content .onb-coach")
+    assert_no_horizontal_scroll(page, "step 4")
+    page.check("#option-1")
+    assert_no_horizontal_scroll(page, "step 5")
+    page.fill("#confidence-number", "80")
+    page.click("#confirm-confidence-btn")
+    for option in (2, 0):
+        page.click("#next-btn")
+        answer(page, option, 75)
+    page.click("#submit-btn")
+    assert_no_horizontal_scroll(page, "step 6")
+    page.click("#confirm-prediction-btn")
+    page.wait_for_selector("#score-summary .onb-coach")
+    assert_no_horizontal_scroll(page, "step 7")
+    page.click(".onb-coach button:has-text('Next')")
+    assert_no_horizontal_scroll(page, "step 8")
+
+
+def test_coach_marks_keep_the_question_on_screen_on_a_phone(make_page):
+    page = make_page(OnboardingApi(state=onboarding_state()), width=375, height=740)
+
+    def assert_on_screen(selector):
+        page.wait_for_timeout(150)  # let focus and scrolling settle
+        box = page.locator(selector).bounding_box()
+        assert box["y"] >= 0 and box["y"] + box["height"] <= 740, f"{selector} is off screen: {box}"
+
+    page.click("#welcome-start-btn")
+    page.click("#start-btn")
+    page.wait_for_selector("#topic-prediction-panel .onb-coach")
+    assert_on_screen("#topic-prediction-heading")
+    page.click("#confirm-topic-predictions-btn")
+    page.wait_for_selector("#question-content .onb-coach")
+    assert_on_screen("#question-text")
+    page.check("#option-1")
+    assert_on_screen("#confidence-heading")
+    page.fill("#confidence-number", "80")
+    page.click("#confirm-confidence-btn")
+    for option in (2, 0):
+        page.click("#next-btn")
+        answer(page, option, 75)
+    page.click("#submit-btn")
+    assert_on_screen("#prediction-heading")
+    page.click("#confirm-prediction-btn")
+    page.wait_for_selector("#score-summary .onb-coach")
+    assert_on_screen("#score-summary .calib h3")
 
 
 @pytest.mark.parametrize("theme", ["light", "dark"])
@@ -281,6 +390,7 @@ def test_tips_appear_once_beside_their_feature(make_page):
     page.click("#start-btn")
     page.wait_for_selector("#topic-prediction-panel .onb-tip")
     assert page.inner_text("#topic-prediction-panel .onb-tip-title") == "Why predict?"
+    assert "how well you think you know each topic" in page.inner_text("#topic-prediction-panel .onb-tip-body")
     page.click("#confirm-topic-predictions-btn")
     page.wait_for_function("document.activeElement.id === 'question-text'")
     assert page.locator(".onb-tip").count() == 0
@@ -290,6 +400,7 @@ def test_tips_appear_once_beside_their_feature(make_page):
     assert page.evaluate("""document.getElementById('confidence-instructions')
         .nextElementSibling.dataset.tip""") == "confidence"
     assert page.evaluate("document.activeElement.id") == "option-1"
+    assert "lucky guess" in page.inner_text(".onb-tip[data-tip='confidence']")
     page.click(".onb-tip[data-tip='confidence'] button")  # Got it
     assert page.locator(".onb-tip").count() == 0
     assert focused_id(page) == "confidence-number"

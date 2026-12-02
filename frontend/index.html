@@ -33,7 +33,7 @@
             apply();
         })();
     </script>
-    <link rel="stylesheet" href="/styles.css?v=study-studio-21">
+    <link rel="stylesheet" href="/styles.css?v=study-studio-22">
     <script>
         MathJax = {
             tex: {
@@ -65,6 +65,8 @@
             <!-- Help: the same place on every screen (WCAG 3.2.6) -->
             <button type="button" id="primer-link" class="studio-help-link"><span aria-hidden="true">?</span> How Calibr works</button>
             <button type="button" id="replay-tour-link" class="studio-help-link" hidden><span aria-hidden="true">↺</span> Replay tour</button>
+            <!-- Participant information, open again at any time once decided (study.js) -->
+            <button type="button" id="study-info-link" class="studio-help-link" hidden><span aria-hidden="true">§</span> Study information</button>
         </nav>
         <!-- Getting-started checklist, filled in by onboarding.js -->
         <section id="onb-checklist" class="onb-checklist" aria-labelledby="onb-checklist-title" hidden>
@@ -106,6 +108,8 @@
         <section id="login-section" class="section">
             <div class="card auth-card">
                 <h2>Login</h2>
+                <!-- Study: shown to signed-out visitors while the study is running (study.js) -->
+                <p id="study-login-context" class="study-auth-context" hidden>Already taking part? Sign in to continue where you left off.</p>
                 <p id="login-notice" class="auth-notice" role="status"></p>
                 <form id="login-form">
                     <div class="form-group">
@@ -121,8 +125,12 @@
                     <p class="auth-switch">
                         <a href="#" id="show-forgot-password">Forgot your password?</a>
                     </p>
-                    <p class="auth-switch">
+                    <p class="auth-switch" id="login-register-switch">
                         Don't have an account? <a href="#" id="show-register">Register here</a>
+                    </p>
+                    <!-- Study: new participants start with the introduction and consent, not registration -->
+                    <p class="auth-switch" id="study-login-start" hidden>
+                        New to the study? <a href="#" id="study-login-start-link">Start with the study introduction</a>
                     </p>
                 </form>
             </div>
@@ -132,6 +140,11 @@
         <section id="register-section" class="section">
             <div class="card auth-card">
                 <h2>Register</h2>
+                <!-- Study: shown after consent, before the survey (study.js) -->
+                <div id="study-register-context" class="study-auth-context" hidden>
+                    <p>Thank you for agreeing to take part. Next, create an account.</p>
+                    <p>An account saves your progress and results, so you can pick up where you left off across sessions.</p>
+                </div>
                 <form id="register-form">
                     <div class="form-group">
                         <label for="register-email">Email</label>
@@ -225,13 +238,256 @@
             </div>
         </section>
 
+        <!-- Study: introduction (Stage 1). Time commitment and requirements are filled
+             in by study.js from study/study_config.json. -->
+        <section id="study-intro-section" class="section">
+            <div class="card study-card">
+                <p class="eyebrow">Evaluation study</p>
+                <h2 id="study-intro-heading">Welcome to Calibr: The Calibration Lab</h2>
+                <p>Calibr is an educational tool designed to support statistics learning and help learners reflect on their understanding and learning progress.</p>
+                <p>During this study, you will use Calibr to complete statistics assessments, report your confidence in your answers, review feedback and engage in independent learning.</p>
+
+                <section class="study-block" aria-labelledby="study-purpose-heading">
+                    <h3 id="study-purpose-heading">Purpose of the study</h3>
+                    <p>The purpose of this study is to evaluate Calibr as a learning tool. The study is not intended to grade or judge your academic ability.</p>
+                </section>
+
+                <section class="study-block" aria-labelledby="study-activities-heading">
+                    <h3 id="study-activities-heading">What you will do</h3>
+                    <p>Over the course of one week, you will:</p>
+                    <ul class="study-list">
+                        <li>Complete a brief background survey.</li>
+                        <li>Complete an initial statistics assessment (pre-test).</li>
+                        <li>Complete practice assessments using Calibr.</li>
+                        <li>Review assessment results and feedback.</li>
+                        <li>Study statistical concepts using the provided learning resources.</li>
+                        <li>Complete a final statistics assessment (post-test).</li>
+                        <li>Complete an exit survey about your experience.</li>
+                    </ul>
+                </section>
+
+                <section class="study-block" aria-labelledby="study-schedule-heading">
+                    <h3 id="study-schedule-heading">Study schedule</h3>
+                    <ol class="study-timeline">
+                        <li class="study-phase"><span class="study-phase-day">Day 1</span><span>Initial survey and pre-test.</span></li>
+                        <li class="study-phase"><span class="study-phase-day">Days 2–6</span><span>Practice assessments and independent learning.</span></li>
+                        <li class="study-phase"><span class="study-phase-day">Day 7</span><span>Post-test and exit survey.</span></li>
+                    </ol>
+                    <dl class="study-facts">
+                        <div><dt>Expected time each day</dt><dd id="study-intro-daily"></dd></div>
+                        <div><dt>Total time</dt><dd id="study-intro-total"></dd></div>
+                    </dl>
+                </section>
+
+                <section class="study-block study-requirements" aria-labelledby="study-requirements-heading">
+                    <h3 id="study-requirements-heading"><span class="study-tag">Required</span> Minimum participation</h3>
+                    <div id="study-intro-requirements"></div>
+                </section>
+
+                <section id="study-intro-recommendations" class="study-block study-recommendations" aria-labelledby="study-recommendations-heading" hidden>
+                    <h3 id="study-recommendations-heading"><span class="study-tag is-optional">Recommended</span> Suggestions</h3>
+                    <p class="text-muted">These are suggestions, not requirements.</p>
+                    <ul id="study-intro-recommendation-list" class="study-list"></ul>
+                </section>
+
+                <section class="study-block" aria-labelledby="study-expectations-heading">
+                    <h3 id="study-expectations-heading">Participation expectations</h3>
+                    <p>Please approach the activities naturally, make a genuine effort and provide responses that accurately reflect your knowledge and experiences.</p>
+                </section>
+
+                <div class="study-actions">
+                    <button type="button" id="study-intro-continue" class="btn btn-primary">Continue</button>
+                </div>
+                <p id="study-intro-signin" class="auth-switch study-signin" hidden>Already taking part? <a href="#" id="study-intro-signin-link">Sign in</a></p>
+            </div>
+        </section>
+
+        <!-- Study: participant information and consent (Stage 2). The text comes from
+             the "consent" block of study/study_config.json (study.js). -->
+        <section id="study-consent-section" class="section">
+            <div class="card study-card">
+                <p class="eyebrow">Participant information</p>
+                <h2 id="study-consent-heading">Participant information and consent</h2>
+                <p id="study-consent-draft" class="study-draft-notice" hidden><strong>Draft:</strong> this information has not yet been approved for use with participants.</p>
+                <p>Please read the following information before deciding whether to take part.</p>
+                <div id="study-consent-doc"></div>
+
+                <!-- Decision: shown during onboarding -->
+                <form id="study-consent-form" class="study-block study-decision" novalidate hidden>
+                    <h3 id="study-decision-heading">Your decision</h3>
+                    <div class="study-check">
+                        <input type="checkbox" id="study-consent-agree" aria-describedby="study-consent-agree-error">
+                        <label for="study-consent-agree">I have read the participant information above and I agree to take part in this study.</label>
+                    </div>
+                    <p id="study-consent-agree-error" class="field-error" hidden></p>
+                    <fieldset id="study-consent-optional" class="study-optional" hidden>
+                        <legend>Optional</legend>
+                        <p class="text-muted">You can take part without agreeing to these.</p>
+                        <div id="study-consent-optional-list"></div>
+                    </fieldset>
+                    <div class="study-actions">
+                        <button type="submit" id="study-consent-submit" class="btn btn-primary">Continue</button>
+                        <button type="button" id="study-consent-decline" class="btn btn-secondary">I do not want to take part</button>
+                    </div>
+                    <p id="study-consent-error" class="error-message" role="alert" hidden></p>
+                </form>
+
+                <!-- After declining -->
+                <div id="study-consent-declined" class="study-block study-done" tabindex="-1" hidden>
+                    <p><strong>You have chosen not to take part in this study.</strong></p>
+                    <p>Your decision has been recorded. Calibr will not collect survey or assessment data from you.</p>
+                    <p>If you change your mind, you can read the information again and decide.</p>
+                    <div class="study-actions">
+                        <button type="button" id="study-consent-reconsider" class="btn btn-secondary">Read the information again</button>
+                    </div>
+                </div>
+
+                <!-- Revisiting the information after deciding (sidebar link) -->
+                <div id="study-consent-review" class="study-block" hidden>
+                    <p id="study-consent-review-status"></p>
+                    <div class="study-actions">
+                        <button type="button" id="study-consent-back" class="btn btn-secondary">Back</button>
+                    </div>
+                </div>
+                <p id="study-consent-status" class="visually-hidden" role="status" aria-live="polite"></p>
+            </div>
+        </section>
+
+        <!-- Study: background survey (Stage 3), rendered by study.js from the survey file -->
+        <section id="study-survey-section" class="section">
+            <div class="card study-card">
+                <p class="eyebrow">Background survey</p>
+                <h2 id="study-survey-heading">About your background</h2>
+                <p>Before beginning the initial assessment, please answer a few questions about your educational background and prior learning experiences. Your responses will help us understand the backgrounds of participants and contextualize the results of the study.</p>
+                <p>There are no correct or incorrect responses. Please select the responses that best describe your experiences.</p>
+                <p id="study-survey-required-note" class="text-muted">Questions marked <span class="study-required">(required)</span> must be answered.</p>
+                <div id="study-survey-summary" class="study-error-summary" role="alert" tabindex="-1" hidden></div>
+                <form id="study-survey-form" novalidate>
+                    <div id="study-survey-questions"></div>
+                    <p id="study-survey-load-error" class="error-message" role="alert" hidden></p>
+                    <button type="submit" id="study-survey-submit" class="btn btn-primary">Submit responses</button>
+                </form>
+                <div id="study-survey-done" class="study-done" tabindex="-1" hidden>
+                    <p><strong>Your responses have been saved.</strong></p>
+                    <div class="study-actions">
+                        <button type="button" id="study-survey-edit" class="btn btn-secondary">Change my responses</button>
+                        <button type="button" id="study-survey-continue" class="btn btn-primary">Continue</button>
+                    </div>
+                </div>
+                <p id="study-survey-status" class="visually-hidden" role="status" aria-live="polite"></p>
+            </div>
+        </section>
+
+        <!-- Study: pre-test instructions (Stage 4). The block #study-assessment-instructions
+             holds the neutral assessment instructions and is written to be reused
+             unchanged for the post-test; study.js fills in the question count and
+             the researcher's settings. -->
+        <section id="study-pretest-section" class="section">
+            <div class="card study-card">
+                <p class="eyebrow">Initial assessment</p>
+                <h2 id="study-pretest-heading">Initial Assessment</h2>
+                <p>You will now complete an initial statistics assessment. This assessment helps establish your current understanding of statistics before you begin the Calibr learning experience.</p>
+                <p>The assessment is not intended to grade or judge your academic ability. Please make a genuine effort and respond based on your current knowledge.</p>
+
+                <div id="study-assessment-instructions">
+                    <section class="study-block" aria-labelledby="study-format-heading">
+                        <h3 id="study-format-heading">Assessment format</h3>
+                        <ul class="study-list">
+                            <li>The assessment consists of <span data-assessment-count>20</span> multiple-choice questions.</li>
+                            <li>Select the answer that you believe is most appropriate for each question.</li>
+                            <li>After selecting an answer, report how confident you are that your selected answer is correct.</li>
+                            <li>Complete all required questions and confidence ratings before submitting the assessment.</li>
+                        </ul>
+                    </section>
+
+                    <section class="study-block" aria-labelledby="study-guidelines-heading">
+                        <h3 id="study-guidelines-heading">Assessment guidelines</h3>
+                        <ul class="study-list">
+                            <li>Complete the assessment independently.</li>
+                            <li>Do not consult textbooks, websites, AI assistants or other people while answering questions.</li>
+                            <li>Select the best available answer even when you are uncertain.</li>
+                            <li>Report your genuine confidence judgment.</li>
+                            <li>Complete the assessment in an environment with minimal distractions where possible.</li>
+                            <li>Contact the researcher if you encounter technical problems.</li>
+                        </ul>
+                        <dl class="study-facts study-settings">
+                            <div><dt>Calculator</dt><dd data-assessment-setting="calculator"></dd></div>
+                            <div><dt>Scratch paper</dt><dd data-assessment-setting="scratch_paper"></dd></div>
+                            <div><dt>Time limit</dt><dd data-assessment-setting="time_limit"></dd></div>
+                            <div><dt>Breaks</dt><dd data-assessment-setting="breaks"></dd></div>
+                            <div><dt>If you need to stop and come back</dt><dd data-assessment-setting="resumption"></dd></div>
+                        </dl>
+                    </section>
+
+                    <section class="study-block" aria-labelledby="study-confidence-heading">
+                        <h3 id="study-confidence-heading">Reporting your confidence</h3>
+                        <p>After answering each question, you will be asked to estimate the probability that your selected answer is correct.</p>
+                        <p>Confidence is expressed on a scale from 0% to 100%.</p>
+                        <dl class="study-scale">
+                            <div><dt>0%</dt><dd>You believe your selected answer has no chance of being correct.</dd></div>
+                            <div><dt>50%</dt><dd>You believe your selected answer is equally likely to be correct or incorrect.</dd></div>
+                            <div><dt>100%</dt><dd>You are certain that your selected answer is correct.</dd></div>
+                        </dl>
+                        <p>For example, a confidence rating of 70% means that you estimate a 70% probability that your selected answer is correct.</p>
+                        <p>Confidence refers to the likelihood that your selected answer is correct, not how difficult the question appears or how familiar you are with the topic.</p>
+                        <p>There is no preferred confidence rating. Please provide the rating that best reflects your own judgment.</p>
+                    </section>
+
+                    <!-- Optional demonstration: the real confidence input (createConfidenceInput in
+                         app.js). No question, no score, nothing is sent or saved. -->
+                    <section class="study-block study-demo" aria-labelledby="study-demo-heading">
+                        <h3 id="study-demo-heading"><span class="study-tag is-optional">Optional</span> Try the confidence scale</h3>
+                        <p class="text-muted">This is only a demonstration. There is no question, and your rating is not saved.</p>
+                        <div class="confidence-slider-container">
+                            <p id="study-demo-label" class="study-demo-label">Imagine you have just selected an answer. How likely is it to be correct?</p>
+                            <div class="confidence-slider-labels" aria-hidden="true">
+                                <span>0%</span>
+                                <span>50%</span>
+                                <span>100%</span>
+                            </div>
+                            <input type="range" id="study-demo-slider" class="is-unset" aria-labelledby="study-demo-label" aria-valuetext="Not set" min="0" max="100" step="1" value="50">
+                            <div class="confidence-slider-value">
+                                <label for="study-demo-number" class="confidence-number-label">Confidence</label>
+                                <span class="confidence-number-field">
+                                    <input type="number" id="study-demo-number" min="0" max="100" step="1" inputmode="numeric" autocomplete="off" aria-describedby="study-demo-number-unit">
+                                    <span id="study-demo-number-unit">%</span>
+                                </span>
+                            </div>
+                            <p id="study-demo-reading" class="study-demo-reading" aria-live="polite">Choose a rating to see what it means.</p>
+                        </div>
+                    </section>
+                </div>
+
+                <div class="study-actions">
+                    <button type="button" id="study-pretest-begin" class="btn btn-primary">Begin Pre-Test</button>
+                </div>
+                <p id="study-pretest-error" class="error-message" role="alert" hidden></p>
+            </div>
+        </section>
+
+        <!-- Study: after the pre-test. A confirmation only: the pre-test's score,
+             answers and feedback are never shown to the participant. -->
+        <section id="study-pretest-done-section" class="section">
+            <div class="card study-card">
+                <p class="eyebrow">Initial assessment</p>
+                <h2 id="study-pretest-done-heading">Pre-test submitted</h2>
+                <p>Thank you. Your answers and confidence ratings have been submitted.</p>
+                <p>You can now continue to Calibr.</p>
+                <div class="study-actions">
+                    <button type="button" id="study-pretest-done-continue" class="btn btn-primary">Continue</button>
+                </div>
+            </div>
+        </section>
+
         <!-- Home Section: Landing page with start button -->
         <section id="home-section" class="section active">
             <!-- Welcome card: offered once to new students (onboarding.js) -->
             <section id="welcome-card" class="welcome-card" aria-labelledby="welcome-heading" hidden>
                 <p class="eyebrow">Welcome to Calibr</p>
-                <h2 id="welcome-heading">Let’s do your first practice together.</h2>
-                <p id="welcome-text">Three questions from one topic, about four minutes. We’ll explain each step as you reach it. Your results are real and will appear in History.</p>
+                <h2 id="welcome-heading">Find out what you know, and how well you know it</h2>
+                <p>Calibr is a statistics practice app. You answer questions and rate how sure you are of each answer. Calibr then compares your confidence with your results.</p>
+                <p class="onb-why"><strong>Why it helps:</strong> Feeling sure isn’t always the same as being right. Overconfidence can lead you to skip topics you still need to study. Underconfidence can lead you to spend extra time on topics you already know. Seeing the difference helps you decide what to study next.</p>
+                <p id="welcome-text">Three questions from one topic, about five minutes. We’ll explain each step, and why it helps, as you reach it. Your results are real and will appear in History.</p>
                 <div class="welcome-actions">
                     <button type="button" id="welcome-start-btn" class="btn btn-primary">Start guided practice</button>
                     <button type="button" id="welcome-skip-btn" class="btn btn-secondary">Skip the tour</button>
@@ -240,7 +496,7 @@
             </section>
             <div class="card">
                 <h2>Practice</h2>
-                <p>Answer a few questions, estimate your confidence, and discover what to work on next.</p>
+                <p>Answer a few questions, estimate your confidence, and compare the two to help decide what to study next.</p>
                 
                 <fieldset id="topic-picker" class="topic-picker">
                     <legend>Topics:</legend>
@@ -629,7 +885,8 @@
     <p id="onboarding-status" class="visually-hidden" role="status" aria-live="polite"></p>
 
     <script src="/app.js?v=study-studio-21"></script>
-    <script src="/onboarding.js?v=study-studio-20"></script>
+    <script src="/onboarding.js?v=study-studio-22"></script>
     <script src="/resources.js?v=study-studio-20"></script>
+    <script src="/study.js?v=study-studio-22"></script>
 </body>
 </html>

@@ -23,6 +23,7 @@ const state = {
     pendingPrediction: false,   // Whether the exam-level prediction panel is open
     topicPredictions: {},       // Pre-exam predictions: unit -> number predicted correct
     pendingTopicPrediction: false, // Whether the topic prediction panel is open
+    assessment: null,           // "pretest" during the study pre-test (study.js); null for practice
     // Authentication state
     user: null,                 // Current user object (null if not authenticated)
     csrfToken: null,            // CSRF token for authenticated requests
@@ -160,7 +161,12 @@ const SECTION_TITLES = {
     'exam-section': 'Exam',
     'results-section': 'Exam results',
     'primer-section': 'How Calibr works',
-    'resources-section': 'Study Resources'
+    'resources-section': 'Study Resources',
+    'study-intro-section': 'Study introduction',
+    'study-consent-section': 'Participant information and consent',
+    'study-survey-section': 'Background survey',
+    'study-pretest-section': 'Pre-test instructions',
+    'study-pretest-done-section': 'Pre-test submitted'
 };
 
 
@@ -338,6 +344,7 @@ async function startExam() {
         const data = await response.json();
         
         // Update state
+        state.assessment = null;
         state.examId = data.exam_id;
         state.questions = data.questions;
         state.currentQuestionIndex = 0;
@@ -358,6 +365,74 @@ async function startExam() {
         alert(`Failed to start exam: ${error.message}\n\nCheck browser console (F12) for details.`);
         updateStartButton();
     }
+}
+
+
+/**
+ * Start (or resume) a study assessment such as the pre-test, from the attempt
+ * the server returned (POST /api/study/pretest, called by study.js).
+ *
+ * Differences from practice: questions come in a fixed order, there are no
+ * topic or score predictions (they aren't part of the assessment's format),
+ * each confirmed answer and confidence rating is kept on this device so an
+ * interrupted session resumes at the first unanswered question, and
+ * submitting shows a confirmation instead of results (no score or feedback).
+ *
+ * @param {Object} data - {exam_id, assessment, questions}
+ */
+function startAssessment(data) {
+    state.assessment = data.assessment;
+    state.examId = data.exam_id;
+    state.questions = data.questions;
+    state.userAnswers = {};
+    state.userConfidence = {};
+    state.pendingConfidence = false;
+    state.predictedScore = null;
+    state.topicPredictions = {};
+    state.pendingTopicPrediction = false;
+    hidePredictionPanel();
+    hideTopicPredictionPanel();
+
+    // Restore answers confirmed before an interruption
+    const draft = readAssessmentDraft();
+    state.questions.forEach(q => {
+        const answer = draft.answers[q.id];
+        const confidence = draft.confidence[q.id];
+        if (Number.isInteger(answer) && Number.isInteger(confidence)) {
+            state.userAnswers[q.id] = answer;
+            state.userConfidence[q.id] = confidence;
+        }
+    });
+    const firstOpen = state.questions.findIndex(q => !(q.id in state.userConfidence));
+    state.currentQuestionIndex = firstOpen === -1 ? state.questions.length - 1 : firstOpen;
+
+    showSection('exam-section', false);
+    emitStep('exam-started', { assessment: state.assessment });
+    renderQuestion();
+    focusElement(document.getElementById('question-text'));
+}
+
+function assessmentDraftKey() {
+    return `calibr-assessment-draft:${state.examId}`;
+}
+
+function readAssessmentDraft() {
+    try {
+        const saved = JSON.parse(localStorage.getItem(assessmentDraftKey()) || 'null');
+        if (saved && typeof saved.answers === 'object' && typeof saved.confidence === 'object') return saved;
+    } catch (e) { /* unreadable: start fresh */ }
+    return { answers: {}, confidence: {} };
+}
+
+function saveAssessmentDraft() {
+    try {
+        localStorage.setItem(assessmentDraftKey(),
+            JSON.stringify({ answers: state.userAnswers, confidence: state.userConfidence }));
+    } catch (e) { /* storage blocked: answers are still kept for this visit */ }
+}
+
+function clearAssessmentDraft() {
+    try { localStorage.removeItem(assessmentDraftKey()); } catch (e) { /* storage blocked */ }
 }
 
 
@@ -687,6 +762,11 @@ function submitExam() {
     // Validate that the last answer and its confidence are recorded
     if (!validateCurrentQuestion('submitting')) return;
     
+    // A study assessment has no score prediction: submit straight away
+    if (state.assessment) {
+        sendSubmission();
+        return;
+    }
     showPredictionPanel();
 }
 
@@ -797,6 +877,16 @@ async function sendSubmission() {
         }
         
         const results = await response.json();
+        
+        // A study assessment (the pre-test) shows no results, only a
+        // confirmation, which study.js displays
+        if (state.assessment) {
+            clearAssessmentDraft();
+            const assessment = state.assessment;
+            state.assessment = null;
+            emitStep('assessment-submitted', { assessment, examId: results.exam_id });
+            return;
+        }
         
         // Show results
         hidePredictionPanel();
@@ -1268,9 +1358,50 @@ function showConfidenceModal(selectedOptionIndex) {
 // Confidence inputs: a 0–100 slider and a number box that always agree.
 // Neither has a value until the student sets one; both feed the same integer
 // into handleConfidence(), so scoring is identical whichever is used.
+// createConfidenceInput() is the component; the exam panel and the study's
+// pre-test demonstration (study.js) both use it.
 // ----------------------------------------------------------------------------
 
-let confidenceDraft = null; // integer 0..100, or null when not set yet
+/**
+ * Wire a slider and a number box into one confidence input.
+ *
+ * @param {Object} o
+ * @param {HTMLInputElement} o.slider - range input, 0..100
+ * @param {HTMLInputElement} o.number - number input, 0..100
+ * @param {function(number|null)} [o.onChange] - called with each new value
+ * @returns {{get: function(): (number|null), set: function((number|null), Object=)}}
+ */
+function createConfidenceInput({ slider, number, onChange = () => {} }) {
+    let value = null; // integer 0..100, or null when not set yet
+
+    /** Set (or clear, with null) the confidence shown by both controls. */
+    function set(next, { from = null } = {}) {
+        value = next;
+        if (next === null) {
+            slider.classList.add('is-unset');
+            slider.value = 50; // hidden thumb; range inputs can't be empty
+            slider.setAttribute('aria-valuetext', 'Not set');
+            if (from !== 'number') number.value = '';
+        } else {
+            slider.classList.remove('is-unset');
+            if (from !== 'slider') slider.value = next;
+            slider.setAttribute('aria-valuetext', `${next} percent`);
+            if (from !== 'number') number.value = next;
+        }
+        if (from) onChange(next);
+    }
+
+    slider.addEventListener('input', () => set(parseInt(slider.value, 10), { from: 'slider' }));
+    number.addEventListener('input', () => {
+        const typed = parseConfidenceInput(number.value);
+        if (Number.isNaN(typed)) return; // keep the last valid value; the caller explains on confirm
+        set(typed, { from: 'number' });
+    });
+
+    return { get: () => value, set };
+}
+
+let examConfidence = null; // the exam panel's confidence input (setupConfidenceInputs)
 
 /** Parse the number box: an integer 0..100, null if empty, NaN if invalid. */
 function parseConfidenceInput(raw) {
@@ -1281,22 +1412,9 @@ function parseConfidenceInput(raw) {
     return value >= 0 && value <= 100 ? value : NaN;
 }
 
-/** Set (or clear, with null) the confidence shown by both controls. */
-function setConfidenceDraft(value, { from = null } = {}) {
-    const slider = document.getElementById('confidence-slider');
-    const number = document.getElementById('confidence-number');
-    confidenceDraft = value;
-    if (value === null) {
-        slider.classList.add('is-unset');
-        slider.value = 50; // hidden thumb; range inputs can't be empty
-        slider.setAttribute('aria-valuetext', 'Not set');
-        if (from !== 'number') number.value = '';
-    } else {
-        slider.classList.remove('is-unset');
-        if (from !== 'slider') slider.value = value;
-        slider.setAttribute('aria-valuetext', `${value} percent`);
-        if (from !== 'number') number.value = value;
-    }
+/** Set (or clear, with null) the exam panel's confidence. */
+function setConfidenceDraft(value) {
+    examConfidence.set(value);
 }
 
 function showConfidenceError(message) {
@@ -1314,17 +1432,10 @@ function clearConfidenceError() {
 }
 
 function setupConfidenceInputs() {
-    const slider = document.getElementById('confidence-slider');
-    const number = document.getElementById('confidence-number');
-    slider.addEventListener('input', () => {
-        setConfidenceDraft(parseInt(slider.value, 10), { from: 'slider' });
-        clearConfidenceError();
-    });
-    number.addEventListener('input', () => {
-        const value = parseConfidenceInput(number.value);
-        if (Number.isNaN(value)) return; // keep the last valid value; Confirm explains
-        setConfidenceDraft(value, { from: 'number' });
-        clearConfidenceError();
+    examConfidence = createConfidenceInput({
+        slider: document.getElementById('confidence-slider'),
+        number: document.getElementById('confidence-number'),
+        onChange: clearConfidenceError,
     });
 }
 
@@ -1341,12 +1452,12 @@ function confirmConfidence() {
         number.focus();
         return;
     }
-    if (confidenceDraft === null) {
+    if (examConfidence.get() === null) {
         showConfidenceError('Enter your confidence from 0 to 100, or use the slider, then confirm.');
         number.focus();
         return;
     }
-    handleConfidence(confidenceDraft);
+    handleConfidence(examConfidence.get());
 }
 
 
@@ -1369,6 +1480,7 @@ function handleConfidence(confidence) {
     
     // Save confidence to state
     state.userConfidence[question.id] = confidence;
+    if (state.assessment) saveAssessmentDraft();
     
     // Hide modal
     hideConfidenceModal();
@@ -1549,9 +1661,10 @@ async function handleLogin(e) {
             state.user = data.user;
             state.csrfToken = data.csrf_token;
             
-            // Update UI
+            // Update UI. During the study, study.js sends the participant to
+            // their next onboarding stage instead of Practice.
             updateAuthStatus();
-            showSection('home-section');
+            if (!studyHandlesLanding()) showSection('home-section');
             
             // Clear form
             document.getElementById('login-form').reset();
@@ -1609,7 +1722,10 @@ async function handleRegister(e) {
             body: JSON.stringify({ email, password })
         });
         
-        if (response.ok) {
+        if (response.ok && studyHandlesLanding() && await signInAfterRegistering(email, password)) {
+            // Study participant: signed in, and study.js moves on to the survey
+            document.getElementById('register-form').reset();
+        } else if (response.ok) {
             // Registration successful - show login form
             setNotice('login-notice', `Account created. We sent a link to ${email} to confirm your email. Log in to continue.`);
             showSection('login-section');
@@ -1638,6 +1754,42 @@ async function handleRegister(e) {
     } finally {
         submitBtn.disabled = false;
         submitBtn.textContent = 'Register';
+    }
+}
+
+
+/**
+ * True while the evaluation study is running for a signed-out visitor or a
+ * participant (study.js), which then decides where they land after signing in.
+ */
+function studyHandlesLanding() {
+    return Boolean(window.calibrStudy && window.calibrStudy.isRunning());
+}
+
+
+/**
+ * Sign a newly registered study participant straight in, so onboarding can
+ * continue to the survey without a separate login.
+ *
+ * @returns {Promise<boolean>} false if signing in failed (the usual
+ *          "Account created, log in" path is used instead)
+ */
+async function signInAfterRegistering(email, password) {
+    try {
+        const response = await fetch(`${API_BASE}/auth/login`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'include',
+            body: JSON.stringify({ email, password })
+        });
+        if (!response.ok) return false;
+        const data = await response.json();
+        state.user = data.user;
+        state.csrfToken = data.csrf_token;
+        updateAuthStatus();
+        return true;
+    } catch (error) {
+        return false;
     }
 }
 

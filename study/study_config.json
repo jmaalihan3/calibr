@@ -1,0 +1,131 @@
+{
+  "enabled": false,
+  "introduction": {
+    "daily_time_commitment": null,
+    "total_time_commitment": null,
+    "minimum_participation": null,
+    "recommendations": []
+  },
+  "consent": {
+    "version": "draft-1",
+    "approved": false,
+    "sections": [
+      {
+        "id": "purpose",
+        "heading": "Purpose of the study",
+        "paragraphs": [
+          "This study evaluates the effectiveness and usability of Calibr as an educational tool for learning statistics."
+        ]
+      },
+      {
+        "id": "procedures",
+        "heading": "Study procedures",
+        "paragraphs": [
+          "If you take part, you will be asked to:"
+        ],
+        "items": [
+          "Complete a brief background survey about your education and prior learning.",
+          "Complete an initial statistics assessment (pre-test).",
+          "Complete practice assessments in Calibr.",
+          "Study statistical concepts independently using the provided learning resources.",
+          "Complete a final statistics assessment (post-test).",
+          "Complete an exit survey about your experience."
+        ]
+      },
+      {
+        "id": "data-collection",
+        "heading": "Data collection",
+        "paragraphs": [
+          "Calibr stores the following information about you:"
+        ],
+        "items": [
+          "Your email address, and your password in a protected (hashed) form that cannot be read back.",
+          "When you created your account, whether you confirmed your email address, and when you signed in and were last active.",
+          "Your background survey responses.",
+          "Your answers to assessment questions, whether each answer was correct, and your scores.",
+          "The confidence rating you give for each answer.",
+          "The predictions you make about your score during practice assessments.",
+          "Measures calculated from your answers and confidence ratings, used to describe how your confidence relates to your results.",
+          "When each assessment was started and submitted.",
+          "Your use of Calibr's guided introduction, tips and getting-started checklist, and which practice was your guided first practice.",
+          "Notes you write on your results pages.",
+          "Your decision on this page, the version of this information you saw, and when you made the decision."
+        ],
+        "fields": [
+          {
+            "id": "notes_in_research",
+            "label": "Whether your notes are included in the research data",
+            "value": null
+          }
+        ]
+      },
+      {
+        "id": "data-usage",
+        "heading": "Data usage and confidentiality",
+        "paragraphs": [
+          "Your data will be used to evaluate Calibr and to report the findings of this study."
+        ],
+        "fields": [
+          {
+            "id": "data_access",
+            "label": "Who can access your data",
+            "value": null
+          },
+          {
+            "id": "retention_period",
+            "label": "How long your data will be kept",
+            "value": null
+          },
+          {
+            "id": "identification",
+            "label": "How you are identified in the research data",
+            "value": null
+          },
+          {
+            "id": "reporting",
+            "label": "How findings will be reported and published",
+            "value": null
+          },
+          {
+            "id": "withdrawal",
+            "label": "How to withdraw your data",
+            "value": null
+          },
+          {
+            "id": "contact",
+            "label": "Researcher contact",
+            "value": null
+          }
+        ]
+      },
+      {
+        "id": "risks-benefits",
+        "heading": "Potential risks and benefits",
+        "paragraphs": [
+          "Taking part may involve mental effort, and some people feel frustration or discomfort when completing assessments.",
+          "Possible benefits include opportunities to practise statistics and to reflect on your learning. Improvements in your learning are not guaranteed."
+        ]
+      },
+      {
+        "id": "voluntary",
+        "heading": "Voluntary participation",
+        "paragraphs": [],
+        "fields": [
+          {
+            "id": "voluntary_participation",
+            "label": "Your participation and withdrawal rights",
+            "value": null
+          }
+        ]
+      }
+    ],
+    "optional_consents": []
+  },
+  "pretest": {
+    "calculator": null,
+    "scratch_paper": null,
+    "time_limit": "There is no time limit.",
+    "breaks": null,
+    "resumption": null
+  }
+}

@@ -26,6 +26,18 @@ class InvalidTopicPredictionError(ValueError):
     """Raised when topic predictions name a unit not in the exam or exceed its question count."""
 
 
+class IncompleteAssessmentError(ValueError):
+    """A study assessment was submitted without an answer and confidence rating for every question."""
+
+
+class AssessmentAccessError(PermissionError):
+    """A study assessment was submitted by someone other than the participant it belongs to."""
+
+
+class AssessmentResultsHiddenError(PermissionError):
+    """Results were requested for a study assessment, which participants never see."""
+
+
 class ExamAlreadyCompletedError(ValueError):
     """Raised when topic predictions are sent for an exam that has already been submitted."""
 
@@ -239,8 +251,26 @@ def start_exam(num_questions: int = 5, user_id: str = None,
     }
 
 
+def _check_assessment_submission(meta: Dict, answers: Dict[int, int],
+                                 confidence: Optional[Dict[int, int]], user_id: Optional[str]) -> None:
+    """
+    Extra rules for a study assessment (e.g. the pre-test), so its data is
+    complete and recorded once: only its participant may submit, only once,
+    and only with an answer and a 0-100 confidence rating for every question.
+    """
+    if meta["user_id"] is None or str(user_id) != meta["user_id"]:
+        raise AssessmentAccessError("This assessment belongs to another participant")
+    if meta["completed_at"]:
+        raise ExamAlreadyCompletedError("This assessment has already been submitted")
+    confidence = confidence or {}
+    for question_id in meta["question_ids"]:
+        conf = confidence.get(question_id)
+        if answers.get(question_id) is None or not isinstance(conf, int) or not 0 <= conf <= 100:
+            raise IncompleteAssessmentError("Answer every question and rate your confidence before submitting")
+
+
 def submit_exam(exam_id: int, answers: Dict[str, int], confidence: Dict[str, int] = None,
-                predicted_score: Optional[int] = None) -> Dict:
+                predicted_score: Optional[int] = None, user_id: Optional[str] = None) -> Dict:
     """
     Process exam submission, calculate score and Brier Score, and return results.
     
@@ -251,6 +281,7 @@ def submit_exam(exam_id: int, answers: Dict[str, int], confidence: Dict[str, int
         confidence: Dictionary mapping question_id (as string) -> confidence
                     0-100 = Confidence percentage
         predicted_score: Optional exam-level prediction of number correct (0..total)
+        user_id: The signed-in user, if any (checked for study assessments)
     
     Returns:
         Dictionary containing:
@@ -284,6 +315,11 @@ def submit_exam(exam_id: int, answers: Dict[str, int], confidence: Dict[str, int
     # Convert string keys to integers for database
     int_answers = {int(k): v for k, v in answers.items()}
     int_confidence = {int(k): v for k, v in confidence.items()} if confidence else None
+    
+    # Study assessments (the pre-test) have stricter rules than practice
+    meta = db.get_exam_meta(exam_id)
+    if meta and meta["assessment"]:
+        _check_assessment_submission(meta, int_answers, int_confidence, user_id)
     
     # Save user answers and confidence to database
     db.save_exam_answers(exam_id, int_answers, int_confidence)
@@ -371,6 +407,11 @@ def submit_exam(exam_id: int, answers: Dict[str, int], confidence: Dict[str, int
     # Update exam with final score
     db.update_exam_score(exam_id, score, predicted_score)
     
+    # A study assessment (the pre-test) is scored and stored for the research,
+    # but the participant gets a confirmation only: no score, answers or feedback
+    if meta and meta["assessment"]:
+        return {"exam_id": exam_id, "assessment": meta["assessment"], "submitted": True}
+    
     return {
         "exam_id": exam_id,
         "score": score,
@@ -400,11 +441,17 @@ def get_exam_results(exam_id: int) -> Dict:
     
     Raises:
         ValueError: If exam not found
+        AssessmentResultsHiddenError: a study assessment (the pre-test), whose
+            results participants never see
     
     Used by: routers/exams.py GET /api/exams/{exam_id}/results
     
     Note: This allows retrieving results after submission for review
     """
+    meta = db.get_exam_meta(exam_id)
+    if meta and meta["assessment"]:
+        raise AssessmentResultsHiddenError("Results of the pre-test are not shown")
+    
     exam_data = db.get_exam_with_answers(exam_id)
     
     if not exam_data:
@@ -777,6 +824,8 @@ def get_onboarding(user_id: str) -> Dict:
 
     Used by: routers/onboarding.py GET /api/onboarding
     """
+    # Practice only (the count leaves out the pre-test), so a study participant
+    # is still offered the tour after taking the pre-test
     completed = db.get_user_exam_count(user_id)
     return {
         "state": _clean_onboarding(db.get_onboarding_state(user_id), completed),

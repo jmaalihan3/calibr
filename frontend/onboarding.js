@@ -18,8 +18,10 @@
  * reached, onboarding stays off rather than greeting a returning student
  * as new.
  *
- * Copy rules: never imply which answer is right, never suggest a confidence
- * value, and use the app's own wording for the scale and verdicts.
+ * Copy rules: say what to do, then why it helps (reasons shared by the tour and
+ * the tips live in WHY). Never imply which answer is right, never suggest a
+ * confidence value, never promise better grades, and use the app's own wording
+ * for the scale and verdicts.
  */
 (function () {
     'use strict';
@@ -45,6 +47,19 @@
         prediction: 'score-prediction',
         calibration: 'calibration',
         review: 'notes',
+    };
+
+    // Why each feature helps. Shared, so students who skip the tour get the same reasons.
+    const WHY = {
+        topics: 'Focusing on a few topics makes it easier to see what needs work. More questions give you a more reliable picture.',
+        topicPredictions: 'This records how well you think you know each topic. Comparing it with your score can reveal topics you overestimate or underestimate.',
+        answer: 'Waiting means that feedback on one question can’t affect your confidence on the next.',
+        confidence: 'A score can’t tell a lucky guess from an answer you were sure of. Your rating adds that information. An honest rating is more useful than a high one.',
+        prediction: 'Your first prediction was about the topics; this one is about how you think the exam went. Comparing both with your score shows whether answering the questions gave you a more accurate sense of how you did.',
+        calibration: 'Your score shows how many you got right. Calibration shows how well your confidence matched your results, so you know when to double-check what feels familiar.',
+        confidentMiss: 'A confident miss may point to a misunderstanding you hadn’t noticed.',
+        explanations: 'Explanations can help you understand a mistake, or confirm why a right answer works.',
+        notes: 'Writing down what to revisit gives you something specific to review.',
     };
 
     const ob = {
@@ -193,7 +208,7 @@
         const topic = guidedTopic();
         const topicText = topic ? `Unit ${topic.unit}: ${topic.name}` : 'one topic';
         $('welcome-text').textContent =
-            `Three questions from ${topicText}, about four minutes. We’ll explain each step as you reach it. ` +
+            `Three questions from ${topicText}, about five minutes. We’ll explain each step, and why it helps, as you reach it. ` +
             (ob.signedIn
                 ? 'Your results are real and will appear in History.'
                 : 'Your results are real, but they aren’t saved because you aren’t signed in.');
@@ -317,7 +332,8 @@
             after: $('num-questions-field'),
             label: 'Topics and length',
             title: 'Choose what to practise',
-            body: `Pick the units to practise and how many questions you want. For this first run we chose ${topicText} and ${GUIDED_QUESTIONS} questions. Press Start Exam when you’re ready.`,
+            body: `Choose your topics and number of questions. We’ve picked ${topicText} and ${GUIDED_QUESTIONS} questions, but you can change them. Then press Start Exam.`,
+            why: WHY.topics,
             focusAfter: $('start-btn'),
             takeFocus: true, // the welcome button that was pressed is gone
         });
@@ -358,7 +374,10 @@
      * @param {Object} o
      * @param {Element[]} o.targets - controls that get the ring
      * @param {Element} o.after - the coach mark is inserted right after this element
-     * @param {string} o.label, o.title, o.body - copy
+     * @param {string} o.label, o.title - copy
+     * @param {string|string[]} o.body - what to do or what it shows; an array is
+     *        one paragraph per entry
+     * @param {string} o.why - why it helps, shown on its own "Why:" line
      * @param {Element} [o.focusAfter] - where focus goes when the coach mark closes
      * @param {boolean} [o.takeFocus] - move focus to the coach mark (only when the
      *        control the student used has just disappeared)
@@ -370,6 +389,8 @@
         if (STEP_COVERS_TIP[step]) save({ add_seen_tips: [STEP_COVERS_TIP[step]] });
         const number = ['topics', 'topic-predictions', 'answer', 'confidence', 'prediction', 'calibration', 'review'].indexOf(step) + 2;
 
+        const paragraphs = [].concat(o.body);
+
         const el = document.createElement('div');
         el.className = 'onb-coach';
         el.setAttribute('role', 'group');
@@ -377,7 +398,8 @@
         el.innerHTML = `
             <p class="onb-coach-count">Step ${number} of ${TOUR_STEPS} · ${escapeHtml(o.label)}</p>
             <p class="onb-coach-title" id="onb-coach-title">${escapeHtml(o.title)}</p>
-            <p class="onb-coach-body">${escapeHtml(o.body)}</p>
+            ${paragraphs.map(text => `<p class="onb-coach-body">${escapeHtml(text)}</p>`).join('')}
+            <p class="onb-why"><strong>Why:</strong> ${escapeHtml(o.why)}</p>
             <div class="onb-coach-actions">
                 <button type="button" class="onb-link" data-onb="skip">Skip tour</button>
                 <span class="onb-coach-primary"></span>
@@ -398,11 +420,11 @@
         o.targets.forEach(t => t && t.classList.add('onb-target'));
         ob.coach = { el, targets: o.targets, focusAfter: o.focusAfter || null };
 
-        announce(`Tour, step ${number} of ${TOUR_STEPS}: ${o.title}. ${o.body}`);
+        announce(`Tour, step ${number} of ${TOUR_STEPS}: ${o.title}. ${paragraphs.join(' ')} Why: ${o.why}`);
         if (o.takeFocus) {
             focusElement(el.querySelector('.onb-coach-title'));
         } else if (!isInView(el)) {
-            el.scrollIntoView({ block: 'nearest' });
+            revealCoach(el, o.targets[0]);
         }
     }
 
@@ -421,39 +443,69 @@
         ob.coach = null;
     }
 
+    /**
+     * Scroll towards the coach mark, but never so far that the control it explains
+     * (with its panel's heading) leaves the top of the screen, as it could on a phone.
+     */
+    function revealCoach(el, target) {
+        const context = target.closest('.modal-content') || target;
+        const toContextTop = context.getBoundingClientRect().top - 16;
+        const hiddenBelow = el.getBoundingClientRect().bottom - window.innerHeight;
+        window.scrollBy(0, hiddenBelow > 0 ? Math.min(hiddenBelow, toContextTop) : toContextTop);
+    }
+
     function isInView(el) {
         const r = el.getBoundingClientRect();
         return r.top >= 0 && r.bottom <= (window.innerHeight || document.documentElement.clientHeight);
     }
 
+    /** What to look at next, using the same verdict as the Bias label on the page. */
+    function biasAdvice(biasPts) {
+        if (calibrationVerdict(biasPts).cls === 'is-good') {
+            return 'Overall, your confidence was close to your score. Check individual questions too, because highs and lows can cancel out.';
+        }
+        return biasPts > 0
+            ? 'Overall, you were more sure than your results support. Start with the wrong answers you felt most sure about.'
+            : 'Overall, your results were better than your confidence suggested. Look at the correct answers you felt least sure about, and use the explanations to check whether you knew them or guessed.';
+    }
+
+    /** Paragraphs for the calibration step. The small-sample caution comes before any advice. */
     function calibrationCoachBody(data) {
         const parts = [];
+        if (data.total && data.total < 5) {
+            parts.push(`With ${data.total} question${data.total === 1 ? '' : 's'} this is a rough first reading, too few to show a pattern.`);
+        }
         if (data.bias_score !== null && data.bias_score !== undefined) {
             const points = Math.round(Math.abs(data.bias_score) * 100);
             const sign = data.bias_score >= 0 ? '+' : '−';
-            parts.push(points === 0
-                ? `Bias ${sign}${Math.abs(data.bias_score).toFixed(2)} means your confidence matched your score.`
-                : `Bias ${sign}${Math.abs(data.bias_score).toFixed(2)} is the same ${points}-point gap between your confidence and your score.`);
+            const reading = points === 0
+                ? `Bias ${sign}${Math.abs(data.bias_score).toFixed(2)} means your average confidence matched your score.`
+                : `Bias ${sign}${Math.abs(data.bias_score).toFixed(2)} is the same ${points}-point gap between your confidence and your score.`;
+            parts.push(`Was I too sure, or not sure enough overall? ${reading} ${biasAdvice(data.bias_score * 100)}`);
         }
         if (data.brier_score !== null && data.brier_score !== undefined) {
-            parts.push(`Brier ${Number(data.brier_score).toFixed(2)} scores every answer’s confidence, and 0 is perfect.`);
+            parts.push(`How close was my confidence on each answer? Bias can hide misses in opposite directions. Brier ${Number(data.brier_score).toFixed(2)} checks each answer separately, and 0 is perfect.`);
         }
-        if (data.total && data.total < 5) {
-            parts.push(`With ${data.total} question${data.total === 1 ? '' : 's'} this is a rough first reading; it steadies as you practise.`);
-        }
-        return parts.join(' ') || 'This section compares your confidence with your score.';
+        return parts.length ? parts : ['This section compares your confidence with your score.'];
     }
 
     function showReviewStep() {
         const topics = document.querySelector('#results-details .results-topics');
         if (!topics) { finishTour(); return; }
+        // Only point to the "Confident miss" label when these results have one
+        const hasConfidentMiss = Boolean(topics.querySelector('.confident-miss'));
         showCoach('review', {
             targets: [topics],
             after: topics,
             label: 'Review and notes',
             title: 'Review each topic, then keep notes',
-            body: 'Open a topic to see each question, its explanation and the misconception behind a wrong answer. Use an “Add a note” button in any section to write down what to revisit.'
+            body: 'Open a topic, then a question, to see its explanation. '
+                + (hasConfidentMiss
+                    ? 'Look first for any marked “Confident miss”: you were quite sure, but the answer was wrong.'
+                    : 'Start with any wrong answer, or a correct answer you felt unsure about.')
+                + ' Use an “Add a note” button to record what you want to revisit.'
                 + (ob.signedIn ? ' History shows your trend from your second practice.' : ''),
+            why: `${hasConfidentMiss ? WHY.confidentMiss : WHY.explanations} ${WHY.notes}`,
             actions: [{
                 text: 'Finish tour',
                 onClick: () => {
@@ -474,25 +526,25 @@
     const TIPS = {
         'topic-predictions': {
             title: 'Why predict?',
-            body: 'Comparing each guess with your topic score shows which topics you overestimate or underestimate.',
+            body: WHY.topicPredictions,
             place: () => ({ after: $('topic-prediction-subtext') }),
             focusAfter: () => document.querySelector('#topic-prediction-list input'),
         },
         confidence: {
             title: 'Why we ask',
-            body: 'After the exam, Calibr compares these numbers with your score. Many students find they are more sure, or less sure, than their results support.',
+            body: WHY.confidence,
             place: () => ({ after: $('confidence-instructions') }),
             focusAfter: () => $('confidence-number'),
         },
         'score-prediction': {
             title: 'Why predict again?',
-            body: 'Your guess appears beside your real score on the results page.',
+            body: WHY.prediction,
             place: () => ({ after: $('prediction-subtext') }),
             focusAfter: () => $('prediction-slider'),
         },
         calibration: {
             title: 'New to these numbers?',
-            body: 'The sentence at the top of this page says the same thing in words. Open “What do these mean?” for a short explanation.',
+            body: `${WHY.calibration} Open “What do these mean?” for a short explanation of each number.`,
             place: () => {
                 const grid = document.querySelector('#score-summary .calib-grid');
                 return grid ? { after: grid } : null;
@@ -501,7 +553,7 @@
         },
         notes: {
             title: 'Keep notes as you review',
-            body: 'Each section has an “Add a note” button. A note stays pinned to its section, so you’ll find it when you come back to these results.',
+            body: `${WHY.notes} Use an “Add a note” button to pin a note to the section it’s about.`,
             place: () => {
                 const label = document.querySelector('#results-details .results-topics-label');
                 return label ? { after: label } : null;
@@ -737,9 +789,19 @@
     // Workflow events from app.js
     // ------------------------------------------------------------------
 
-    const on = (name, fn) => document.addEventListener(`calibr:${name}`, (e) => fn(e.detail || {}));
+    // While the study onboarding is under way (study.js sets body.study-gated),
+    // the tour and tips stay silent: they explain calibration, which must not
+    // come before the pre-test. Only sign-in changes are followed.
+    const studyGated = () => document.body.classList.contains('study-gated');
+    const on = (name, fn) => document.addEventListener(`calibr:${name}`, (e) => {
+        if (name !== 'auth' && name !== 'study-gate' && studyGated()) return;
+        fn(e.detail || {});
+    });
 
     on('auth', ({ user }) => { load(user); });
+
+    // The study onboarding ended (pre-test submitted): offer the tour now
+    on('study-gate', ({ gated }) => { if (!gated && ob.ready) render(); });
 
     // The welcome card names the guided topic once the topic list has loaded
     on('topics-loaded', () => { if (ob.ready) renderWelcome(false); });
@@ -765,7 +827,8 @@
                 after: $('topic-prediction-list'),
                 label: 'Topic predictions',
                 title: 'Predict before you start',
-                body: 'Guess how many you’ll get right in each topic. At the end you’ll see each guess next to your real score.',
+                body: 'Before seeing the questions, predict how many you’ll get right in each topic. Move the slider if its starting position isn’t your prediction.',
+                why: WHY.topicPredictions,
                 focusAfter: document.querySelector('#topic-prediction-list input'),
             });
         } else {
@@ -781,7 +844,8 @@
                 after: $('options-container'),
                 label: 'Answer',
                 title: 'Choose an answer',
-                body: 'Pick the answer you think is right. You won’t find out whether it is until you’ve finished.',
+                body: 'Choose the answer you think is right. You’ll see the correct answers after you submit the exam.',
+                why: WHY.answer,
                 focusAfter: document.querySelector('#options-list input'),
             });
         } else if (ob.step === 'answer') {
@@ -795,8 +859,9 @@
                 targets: [document.querySelector('#confidence-modal .modal-content')],
                 after: $('confidence-modal'),
                 label: 'Confidence',
-                title: 'This step is what makes Calibr different',
-                body: 'There’s no starting value, so the number is entirely yours. After the exam you’ll see how it compares with your score.',
+                title: 'How sure are you?',
+                body: 'Rate how likely your answer is to be correct. There’s no starting value, so the number is entirely yours.',
+                why: WHY.confidence,
                 focusAfter: $('confidence-number'),
             });
         } else if (!tourActive()) {
@@ -820,7 +885,8 @@
                 after: $('prediction-panel'),
                 label: 'Score prediction',
                 title: 'One last prediction',
-                body: 'How many did you get right overall? Once you submit, your guess appears beside your real score.',
+                body: 'Now that you’ve answered everything, predict your total score.',
+                why: WHY.prediction,
                 focusAfter: $('prediction-slider'),
             });
         } else {
@@ -850,6 +916,7 @@
                 label: 'Calibration',
                 title: 'The sentence at the top, as numbers',
                 body: calibrationCoachBody(data),
+                why: WHY.calibration,
                 actions: [{ text: 'Next', onClick: showReviewStep }],
             });
         } else if (tourActive() && fresh) {

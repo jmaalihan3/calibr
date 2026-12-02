@@ -18,9 +18,12 @@ Design: Thin controller layer, delegates to services.py
 from fastapi import APIRouter, HTTPException, Depends, Response
 from pydantic import BaseModel, Field
 from typing import Annotated, Dict, List, Literal, Optional, Union
-from app import services
+from app import services, study
 from app.services import (
+    AssessmentAccessError,
+    AssessmentResultsHiddenError,
     ExamAlreadyCompletedError,
+    IncompleteAssessmentError,
     ExamNotCompletedError,
     InvalidNoteError,
     InvalidPredictionError,
@@ -28,6 +31,7 @@ from app.services import (
     InvalidTopicsError,
 )
 from app.auth import get_current_user, get_current_user_optional
+from app.study import ConsentRequiredError, OnboardingIncompleteError
 
 
 router = APIRouter(prefix="/api/exams", tags=["exams"])
@@ -126,6 +130,10 @@ async def start_exam(
     Status codes:
         200: Success
         400: No topics selected, or an unknown topic
+        401: The study is running and the visitor isn't signed in
+        403: The study is running and this participant hasn't agreed to the
+             current participant information or submitted the background
+             survey (study.py)
         500: Server error (database issues, etc.)
     
     Note: Questions do not include correct answers (security)
@@ -133,6 +141,12 @@ async def start_exam(
     try:
         # Extract user_id if authenticated
         user_id = user["id"] if user else None
+        
+        # While the study is running, assessments are research data and come
+        # after the onboarding stages
+        if study.is_enabled() and not user_id:
+            raise HTTPException(status_code=401, detail="Sign in to take part in the study")
+        study.require_ready_for_assessment(user_id)
         
         result = services.start_exam(
             num_questions=request.num_questions,
@@ -143,6 +157,10 @@ async def start_exam(
         return result
     except InvalidTopicsError as e:
         raise HTTPException(status_code=400, detail=str(e))
+    except (ConsentRequiredError, OnboardingIncompleteError) as e:
+        raise HTTPException(status_code=403, detail=str(e))
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to start exam: {str(e)}")
 
@@ -200,7 +218,11 @@ async def save_topic_predictions(exam_id: int, request: TopicPredictionsRequest)
 
 
 @router.post("/{exam_id}/submit")
-async def submit_exam(exam_id: int, request: SubmitExamRequest):
+async def submit_exam(
+    exam_id: int,
+    request: SubmitExamRequest,
+    user: Optional[Dict] = Depends(get_current_user_optional)
+):
     """
     Submit exam answers and get results.
     
@@ -246,19 +268,30 @@ async def submit_exam(exam_id: int, request: SubmitExamRequest):
             ]
         }
     
+    A study assessment (the pre-test) answers 200 with a confirmation only:
+        {"exam_id": 123, "assessment": "pretest", "submitted": true}
+    
     Status codes:
         200: Success
         404: Exam not found
-        400: Invalid request data (e.g. predicted_score > total questions)
+        400: Invalid request data (e.g. predicted_score > total questions), or a
+             study assessment without an answer and confidence for every question
+        403: A study assessment submitted by someone other than its participant
+        409: A study assessment that has already been submitted
         500: Server error
     """
     try:
         result = services.submit_exam(
-            exam_id, request.answers, request.confidence, request.predicted_score
+            exam_id, request.answers, request.confidence, request.predicted_score,
+            user_id=user["id"] if user else None
         )
         return result
-    except InvalidPredictionError as e:
+    except (InvalidPredictionError, IncompleteAssessmentError) as e:
         raise HTTPException(status_code=400, detail=str(e))
+    except AssessmentAccessError as e:
+        raise HTTPException(status_code=403, detail=str(e))
+    except ExamAlreadyCompletedError as e:
+        raise HTTPException(status_code=409, detail=str(e))
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
     except Exception as e:
@@ -284,6 +317,7 @@ async def get_results(exam_id: int):
     
     Status codes:
         200: Success
+        403: A study assessment (the pre-test), whose results are never shown
         404: Exam not found
         500: Server error
     
@@ -292,6 +326,8 @@ async def get_results(exam_id: int):
     try:
         result = services.get_exam_results(exam_id)
         return result
+    except AssessmentResultsHiddenError as e:
+        raise HTTPException(status_code=403, detail=str(e))
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
     except Exception as e:

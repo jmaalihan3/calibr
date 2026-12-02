@@ -153,7 +153,7 @@ def test_submit_exam_success(client, mock_services):
     assert data['percentage'] == 60.0
     
     # Verify service was called
-    mock_services.submit_exam.assert_called_once_with(123, answers, None, None)
+    mock_services.submit_exam.assert_called_once_with(123, answers, None, None, user_id=None)
 
 
 def test_submit_exam_with_prediction(client, mock_services):
@@ -168,7 +168,7 @@ def test_submit_exam_with_prediction(client, mock_services):
 
     assert response.status_code == 200
     assert response.json()['predicted_score'] == 2
-    mock_services.submit_exam.assert_called_once_with(123, answers, None, 2)
+    mock_services.submit_exam.assert_called_once_with(123, answers, None, 2, user_id=None)
 
 
 def test_submit_exam_negative_prediction_rejected(client, mock_services):

@@ -80,6 +80,13 @@ def get_db():
 QUESTIONS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                              'exam-questions')
 
+# Fixed assessments for the evaluation study, kept apart from the practice bank
+# (questions.assessment is NULL for practice questions). Loaded once, in file order.
+ASSESSMENT_FILES = {
+    "pretest": os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                            "study", "calibr_pretest.json"),
+}
+
 # Characters that Markdown editors/exporters escape with a backslash
 _MARKDOWN_ESCAPE = re.compile(r'\\([\\`*_{}\[\]()#+\-.!<>|~])')
 
@@ -178,7 +185,7 @@ def _load_exam_question_files(cursor, questions_dir: str = None):
             continue
 
         cursor.execute(
-            f"SELECT COUNT(*) as count FROM questions WHERE unit = {placeholder}",
+            f"SELECT COUNT(*) as count FROM questions WHERE unit = {placeholder} AND assessment IS NULL",
             (unit,)
         )
         result = cursor.fetchone()
@@ -196,6 +203,54 @@ def _load_exam_question_files(cursor, questions_dir: str = None):
                 row
             )
         print(f"Loaded {len(rows)} questions for Unit {unit}: {unit_name} ({filename})")
+
+
+def _load_assessment_files(cursor, files: Dict[str, str] = None):
+    """
+    Load each study assessment file (e.g. the pre-test) into the questions
+    table, tagged with its assessment name and each question's pair_id as
+    item_ref. Questions are inserted in file order (unit, then question), which
+    is the order participants see. Loaded once: an assessment already in the
+    table is left untouched, so attempts keep pointing at the same questions.
+
+    The file has {"units": [{"unit", "unit_name", "questions": [...]}]} with
+    questions in the same format as exam-questions/.
+
+    Called by init_db() on every startup.
+    """
+    placeholder = "%s" if DATABASE_URL else "?"
+    for assessment, path in (files or ASSESSMENT_FILES).items():
+        if not os.path.exists(path):
+            continue
+        cursor.execute(
+            f"SELECT COUNT(*) as count FROM questions WHERE assessment = {placeholder}",
+            (assessment,)
+        )
+        result = cursor.fetchone()
+        if (result['count'] if DATABASE_URL else result[0]):
+            continue
+        try:
+            with open(path, encoding='utf-8') as f:
+                data = json.load(f)
+            rows = []
+            for unit in data['units']:
+                for q in unit['questions']:
+                    rows.append(_question_row(q, str(unit['unit']), unit.get('unit_name') or f"Unit {unit['unit']}")
+                                + (assessment, q.get('pair_id')))
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            print(f"Error loading {assessment} from {os.path.basename(path)}: {e}")
+            continue
+        for row in rows:
+            cursor.execute(
+                f"""
+                INSERT INTO questions
+                (question_text, options, correct_answer, unit, unit_name, topic, explanation,
+                 choices_json, review_json, assessment, item_ref)
+                VALUES ({", ".join([placeholder] * 11)})
+                """,
+                row
+            )
+        print(f"Loaded {len(rows)} {assessment} questions ({os.path.basename(path)})")
 
 
 def init_db():
@@ -369,6 +424,17 @@ def init_db():
                 cursor.execute("ALTER TABLE questions ADD COLUMN choices_json TEXT")
             if 'review_json' not in columns:
                 cursor.execute("ALTER TABLE questions ADD COLUMN review_json TEXT")
+
+        # Migration: study assessments (assessment = "pretest"; NULL for the
+        # practice bank) and the item's pair id from the assessment file
+        for column in ("assessment", "item_ref"):
+            if DATABASE_URL:
+                cursor.execute(f"ALTER TABLE questions ADD COLUMN IF NOT EXISTS {column} TEXT")
+            else:
+                cursor.execute("PRAGMA table_info(questions)")
+                existing = [row[1] for row in cursor.fetchall()]
+                if column not in existing:
+                    cursor.execute(f"ALTER TABLE questions ADD COLUMN {column} TEXT")
         
         # Exams table (with user_id for authenticated users)
         cursor.execute(f"""
@@ -448,6 +514,20 @@ def init_db():
             CREATE INDEX IF NOT EXISTS idx_exams_user_id 
             ON exams (user_id)
         """)
+
+        # Migration: study assessment attempts (assessment = "pretest"; NULL for
+        # practice). The unique index allows one attempt per participant per
+        # assessment, so a double click or two tabs can't create a second one.
+        if DATABASE_URL:
+            cursor.execute("ALTER TABLE exams ADD COLUMN IF NOT EXISTS assessment TEXT")
+        else:
+            cursor.execute("PRAGMA table_info(exams)")
+            if 'assessment' not in [row[1] for row in cursor.fetchall()]:
+                cursor.execute("ALTER TABLE exams ADD COLUMN assessment TEXT")
+        cursor.execute("""
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_exams_user_assessment
+            ON exams (user_id, assessment) WHERE assessment IS NOT NULL
+        """)
         
         # Exam answers table
         cursor.execute(f"""
@@ -512,6 +592,41 @@ def init_db():
             )
         """)
 
+        # Study consent decisions, append-only: every agree/decline is kept with the
+        # version of the participant information shown, and the latest row is the
+        # participant's current decision. optional_json maps optional consent ids
+        # to true/false. Timestamps are ISO-8601 UTC strings set by the server.
+        cursor.execute(f"""
+            CREATE TABLE IF NOT EXISTS study_consents (
+                id {id_type},
+                user_id TEXT NOT NULL,
+                consent_version TEXT NOT NULL,
+                decision TEXT NOT NULL,
+                optional_json TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )
+        """)
+        cursor.execute("""
+            CREATE INDEX IF NOT EXISTS idx_study_consents_user_id
+            ON study_consents (user_id)
+        """)
+
+        # Study background survey: one submission per participant per survey.
+        # responses_json maps the survey's question ids to the chosen option
+        # values; survey_version identifies the survey file it answered (see
+        # app/study.py). Resubmitting replaces the row, so there are never duplicates.
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS study_survey_responses (
+                user_id TEXT NOT NULL,
+                survey_id TEXT NOT NULL,
+                survey_version TEXT NOT NULL,
+                responses_json TEXT NOT NULL,
+                submitted_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY (user_id, survey_id)
+            )
+        """)
+
         # Check if questions need to be loaded or reloaded
         cursor.execute("SELECT COUNT(*) as count FROM questions")
         count_result = cursor.fetchone()
@@ -551,6 +666,7 @@ def init_db():
         
         # Load any exam-question files whose unit isn't in the bank yet
         _load_exam_question_files(cursor)
+        _load_assessment_files(cursor)
         conn.commit()
         
         # Verify questions were loaded
@@ -649,7 +765,7 @@ def get_available_units() -> List[Dict]:
         cursor = conn.cursor()
         cursor.execute(
             "SELECT unit, MAX(unit_name) as unit_name, COUNT(*) as count "
-            "FROM questions WHERE unit IS NOT NULL AND unit <> '' GROUP BY unit"
+            "FROM questions WHERE unit IS NOT NULL AND unit <> '' AND assessment IS NULL GROUP BY unit"
         )
         rows = cursor.fetchall()
 
@@ -688,12 +804,13 @@ def get_random_questions(count: int = 5, units: Optional[List[str]] = None) -> L
         # Use appropriate parameter placeholder
         placeholder = "%s" if DATABASE_URL else "?"
         
-        where = ""
+        # Practice draws only from the practice bank, never from study assessments
+        where = "WHERE assessment IS NULL "
         params: list = []
         if units is not None:
             if not units:
                 return []
-            where = f"WHERE unit IN ({', '.join([placeholder] * len(units))}) "
+            where += f"AND unit IN ({', '.join([placeholder] * len(units))}) "
             params.extend(str(u) for u in units)
         params.append(count)
         
@@ -742,7 +859,66 @@ def get_random_questions(count: int = 5, units: Optional[List[str]] = None) -> L
         return questions
 
 
-def create_exam(question_ids: List[int], user_id: str = None, is_guided: bool = False) -> int:
+def get_assessment_questions(assessment: str) -> List[Dict]:
+    """
+    A study assessment's questions in the order participants see them, for
+    answering: id, question_text, options, unit, unit_name only. Choices,
+    explanations and correct answers are left out until the attempt is submitted.
+
+    Used by: study.py start_pretest()
+    """
+    with get_db() as conn:
+        cursor = conn.cursor()
+        placeholder = "%s" if DATABASE_URL else "?"
+        cursor.execute(
+            f"SELECT id, question_text, options, unit, unit_name FROM questions "
+            f"WHERE assessment = {placeholder} ORDER BY id",
+            (assessment,)
+        )
+        questions = []
+        for row in cursor.fetchall():
+            options = row["options"]
+            questions.append({
+                "id": row["id"],
+                "question_text": row["question_text"],
+                "options": json.loads(options) if isinstance(options, str) else options,
+                "unit": row["unit"],
+                "unit_name": row["unit_name"],
+            })
+        return questions
+
+
+def get_assessment_exam(user_id: str, assessment: str) -> Optional[Dict]:
+    """
+    The participant's attempt at a study assessment, or None if not started.
+
+    Returns:
+        {"id", "question_ids": [int, ...], "created_at", "completed_at"}
+
+    Used by: study.py (pre-test status, start/resume, onboarding checks)
+    """
+    with get_db() as conn:
+        cursor = conn.cursor()
+        placeholder = "%s" if DATABASE_URL else "?"
+        cursor.execute(
+            f"SELECT id, question_ids, created_at, completed_at FROM exams "
+            f"WHERE user_id = {placeholder} AND assessment = {placeholder}",
+            (str(user_id), assessment)
+        )
+        row = cursor.fetchone()
+        if not row:
+            return None
+        question_ids = row["question_ids"]
+        return {
+            "id": row["id"],
+            "question_ids": json.loads(question_ids) if isinstance(question_ids, str) else question_ids,
+            "created_at": str(row["created_at"]) if row["created_at"] is not None else None,
+            "completed_at": str(row["completed_at"]) if row["completed_at"] is not None else None,
+        }
+
+
+def create_exam(question_ids: List[int], user_id: str = None, is_guided: bool = False,
+                assessment: Optional[str] = None) -> int:
     """
     Create a new exam instance.
     
@@ -750,6 +926,9 @@ def create_exam(question_ids: List[int], user_id: str = None, is_guided: bool = 
         question_ids: List of question IDs for this exam
         user_id: Optional user ID to link exam to (None for anonymous)
         is_guided: True when the exam is the guided first practice (onboarding tour)
+        assessment: Study assessment name (e.g. "pretest"); None for practice.
+                    A second attempt for the same user raises the database's
+                    integrity error (unique index idx_exams_user_assessment).
     
     Returns:
         The newly created exam ID
@@ -768,8 +947,9 @@ def create_exam(question_ids: List[int], user_id: str = None, is_guided: bool = 
         guided = 1 if is_guided else 0
         if user_id:
             cursor.execute(
-                f"INSERT INTO exams (question_ids, user_id, is_guided) VALUES ({placeholder}, {placeholder}, {placeholder})",
-                (json.dumps(question_ids), user_id, guided)
+                f"INSERT INTO exams (question_ids, user_id, is_guided, assessment) "
+                f"VALUES ({placeholder}, {placeholder}, {placeholder}, {placeholder})",
+                (json.dumps(question_ids), user_id, guided, assessment)
             )
         else:
             cursor.execute(
@@ -1022,16 +1202,16 @@ def get_exam_meta(exam_id: int) -> Optional[Dict]:
 
     Returns:
         {"id", "user_id", "completed_at", "question_ids": [int, ...],
-         "units": {unit, ...}} or None if not found. "units" holds the non-empty
+         "units": {unit, ...}, "assessment": "pretest" | None} or None if not found. "units" holds the non-empty
         units (topics) of the exam's questions.
 
-    Used by: services.py note functions
+    Used by: services.py note functions and submit_exam()
     """
     with get_db() as conn:
         cursor = conn.cursor()
         placeholder = "%s" if DATABASE_URL else "?"
         cursor.execute(
-            f"SELECT id, user_id, completed_at, question_ids FROM exams WHERE id = {placeholder}",
+            f"SELECT id, user_id, completed_at, question_ids, assessment FROM exams WHERE id = {placeholder}",
             (exam_id,)
         )
         row = cursor.fetchone()
@@ -1053,6 +1233,7 @@ def get_exam_meta(exam_id: int) -> Optional[Dict]:
             "completed_at": row["completed_at"],
             "question_ids": question_ids,
             "units": units,
+            "assessment": row["assessment"],
         }
 
 
@@ -1643,6 +1824,7 @@ def get_user_exams(user_id: str, limit: int = 50, offset: int = 0) -> List[Dict]
                 user_id
             FROM exams
             WHERE user_id = {placeholder} AND completed_at IS NOT NULL
+              AND assessment IS NULL  -- study assessments (the pre-test) are never shown back
             ORDER BY completed_at DESC, id DESC
             LIMIT {placeholder} OFFSET {placeholder}
         """, (user_id, limit, offset))
@@ -1694,6 +1876,8 @@ def get_user_exams(user_id: str, limit: int = 50, offset: int = 0) -> List[Dict]
 def get_user_exam_count(user_id: str) -> int:
     """
     Get total number of completed exams for a user (matches get_user_exams).
+    Study assessments (the pre-test) are left out, as in history; this also
+    keeps them out of the onboarding checklist and tour counts.
     
     Args:
         user_id: User UUID
@@ -1708,7 +1892,8 @@ def get_user_exam_count(user_id: str) -> int:
         placeholder = "%s" if DATABASE_URL else "?"
         
         cursor.execute(
-            f"SELECT COUNT(*) as count FROM exams WHERE user_id = {placeholder} AND completed_at IS NOT NULL",
+            f"SELECT COUNT(*) as count FROM exams WHERE user_id = {placeholder} "
+            f"AND completed_at IS NOT NULL AND assessment IS NULL",
             (user_id,)
         )
         result = cursor.fetchone()
@@ -1760,6 +1945,7 @@ def get_user_exam_trends(user_id: str) -> List[Dict]:
             JOIN exam_answers ea ON e.id = ea.exam_id
             LEFT JOIN questions q ON ea.question_id = q.id
             WHERE e.user_id = {placeholder} AND e.completed_at IS NOT NULL
+              AND e.assessment IS NULL  -- the pre-test is never shown back
             ORDER BY e.completed_at ASC, e.id ASC
         """, (user_id,))
         
@@ -1890,6 +2076,7 @@ def get_user_statistics(user_id: str) -> Dict:
             JOIN exam_answers ea ON e.id = ea.exam_id
             LEFT JOIN questions q ON ea.question_id = q.id
             WHERE e.user_id = {placeholder} AND e.completed_at IS NOT NULL
+              AND e.assessment IS NULL  -- the pre-test is never shown back
         """, (user_id,))
         
         rows = cursor.fetchall()
@@ -2030,3 +2217,113 @@ def count_user_notes(user_id: str) -> int:
         )
         result = cursor.fetchone()
         return result['count'] if DATABASE_URL else result[0]
+
+
+# ============================================================================
+# Study: background survey
+# ============================================================================
+
+def get_survey_response(user_id: str, survey_id: str) -> Optional[Dict]:
+    """
+    The participant's saved survey submission, or None if they haven't submitted.
+
+    Returns:
+        {"survey_version", "responses": {question_id: value}, "submitted_at", "updated_at"}
+
+    Used by: study.py get_survey()
+    """
+    with get_db() as conn:
+        cursor = conn.cursor()
+        placeholder = "%s" if DATABASE_URL else "?"
+        cursor.execute(
+            f"SELECT survey_version, responses_json, submitted_at, updated_at "
+            f"FROM study_survey_responses WHERE user_id = {placeholder} AND survey_id = {placeholder}",
+            (str(user_id), survey_id)
+        )
+        row = cursor.fetchone()
+        if not row:
+            return None
+        return {
+            "survey_version": row["survey_version"],
+            "responses": json.loads(row["responses_json"]),
+            "submitted_at": row["submitted_at"],
+            "updated_at": row["updated_at"],
+        }
+
+
+def save_survey_response(user_id: str, survey_id: str, survey_version: str, responses: Dict) -> None:
+    """
+    Insert or replace the participant's survey submission. The first submission
+    time is kept when a participant changes their answers.
+
+    Used by: study.py submit_survey()
+    """
+    now = _utc_now()
+    with get_db() as conn:
+        cursor = conn.cursor()
+        placeholder = "%s" if DATABASE_URL else "?"
+        cursor.execute(
+            f"SELECT submitted_at FROM study_survey_responses "
+            f"WHERE user_id = {placeholder} AND survey_id = {placeholder}",
+            (str(user_id), survey_id)
+        )
+        row = cursor.fetchone()
+        submitted_at = row["submitted_at"] if row else now
+        cursor.execute(
+            f"DELETE FROM study_survey_responses WHERE user_id = {placeholder} AND survey_id = {placeholder}",
+            (str(user_id), survey_id)
+        )
+        cursor.execute(
+            f"INSERT INTO study_survey_responses "
+            f"(user_id, survey_id, survey_version, responses_json, submitted_at, updated_at) "
+            f"VALUES ({', '.join([placeholder] * 6)})",
+            (str(user_id), survey_id, survey_version, json.dumps(responses), submitted_at, now)
+        )
+
+
+# ============================================================================
+# Study: consent
+# ============================================================================
+
+def add_consent_record(user_id: str, version: str, decision: str, optional: Dict) -> None:
+    """
+    Append a consent decision ("agree" or "decline"). Earlier decisions are kept.
+
+    Used by: study.py record_consent()
+    """
+    with get_db() as conn:
+        cursor = conn.cursor()
+        placeholder = "%s" if DATABASE_URL else "?"
+        cursor.execute(
+            f"INSERT INTO study_consents (user_id, consent_version, decision, optional_json, created_at) "
+            f"VALUES ({', '.join([placeholder] * 5)})",
+            (str(user_id), version, decision, json.dumps(optional), _utc_now())
+        )
+
+
+def get_latest_consent(user_id: str) -> Optional[Dict]:
+    """
+    The participant's most recent consent decision, or None.
+
+    Returns:
+        {"consent_version", "decision", "optional": {id: bool}, "created_at"}
+
+    Used by: study.py consent_status()
+    """
+    with get_db() as conn:
+        cursor = conn.cursor()
+        placeholder = "%s" if DATABASE_URL else "?"
+        cursor.execute(
+            f"SELECT consent_version, decision, optional_json, created_at FROM study_consents "
+            f"WHERE user_id = {placeholder} ORDER BY id DESC LIMIT 1",
+            (str(user_id),)
+        )
+        row = cursor.fetchone()
+        if not row:
+            return None
+        return {
+            "consent_version": row["consent_version"],
+            "decision": row["decision"],
+            "optional": json.loads(row["optional_json"]),
+            "created_at": row["created_at"],
+        }
