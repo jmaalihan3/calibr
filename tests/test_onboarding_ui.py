@@ -140,6 +140,8 @@ def test_new_student_takes_the_whole_tour(make_page):
 
     page.click("#welcome-start-btn")
     assert api.patched(tour="active")
+    # The guided practice always includes calibration: its switch isn't offered
+    assert page.is_hidden("#calibration-field")
     # Step 2: one topic and three questions preset; the coach mark takes focus
     # only here, because the button that was pressed is gone
     assert coach_count(page).startswith("Step 2 of 8")
@@ -153,7 +155,8 @@ def test_new_student_takes_the_whole_tour(make_page):
 
     page.click("#start-btn")
     page.wait_for_selector("#topic-prediction-panel .onb-coach")
-    assert api.start_body == {"num_questions": 3, "units": ["3"], "guided": True}
+    # The guided practice always asks for calibration
+    assert api.start_body == {"num_questions": 3, "units": ["3"], "guided": True, "calibration": True}
     assert coach_count(page).startswith("Step 3 of 8")
     assert "how well you think you know each topic" in coach_why(page)
     # The app's own focus move stands: the first prediction slider

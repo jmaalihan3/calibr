@@ -196,6 +196,8 @@
 
     function renderSidebarLinks() {
         $('replay-tour-link').hidden = !(ob.ready && ob.enabled) || tourActive();
+        // The guided practice always includes calibration, so its switch isn't offered
+        $('calibration-field').hidden = tourActive();
     }
 
     function renderWelcome(fromLoad) {
@@ -324,6 +326,8 @@
             });
         }
         $('num-questions').value = String(GUIDED_QUESTIONS);
+        $('calibration-toggle').checked = true; // the guided practice always includes calibration
+        if (typeof updateCalibrationHint === 'function') updateCalibrationHint();
         if (typeof updateStartButton === 'function') updateStartButton();
 
         const topicText = topic ? `Unit ${topic.unit}: ${topic.name}` : 'one topic';

@@ -1,5 +1,5 @@
 {
-  "enabled": true,
+  "enabled": false,
   "introduction": {
     "daily_time_commitment": null,
     "total_time_commitment": null,
@@ -26,7 +26,7 @@
         "items": [
           "Complete a brief background survey about your education and prior learning.",
           "Complete an initial statistics assessment (pre-test).",
-          "Complete practice assessments in Calibr.",
+          "Complete practice assessments in Calibr. You can choose to answer a practice assessment without confidence ratings.",
           "Study statistical concepts independently using the provided learning resources.",
           "Complete a final statistics assessment (post-test).",
           "Complete an exit survey about your experience."
@@ -45,6 +45,7 @@
           "Your answers to assessment questions, whether each answer was correct, and your scores.",
           "The confidence rating you give for each answer.",
           "The predictions you make about your score during practice assessments.",
+          "Whether each practice assessment was taken with or without confidence ratings.",
           "Measures calculated from your answers and confidence ratings, used to describe how your confidence relates to your results.",
           "When each assessment was started and submitted.",
           "Your use of Calibr's guided introduction, tips and getting-started checklist, and which practice was your guided first practice.",

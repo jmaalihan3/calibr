@@ -698,6 +698,7 @@ def test_topic_predictions_end_to_end(client):
 
     submit = client.post(f"/api/exams/{exam_id}/submit", json={
         "answers": {str(q["id"]): 0 for q in questions},
+        "confidence": {str(q["id"]): 60 for q in questions},
     })
     assert submit.status_code == 200
     breakdown = submit.json()["topic_predictions"]

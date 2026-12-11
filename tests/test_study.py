@@ -425,6 +425,18 @@ def test_practice_waits_for_the_survey_and_the_pretest(client):
     assert client.post("/api/exams/start", json={"num_questions": 3}).status_code == 200
 
 
+def test_pretest_always_has_calibration_and_practice_may_turn_it_off(client):
+    """The pre-test collects confidence for every question; practice during the study may skip it."""
+    from app import db
+    _ready_for_pretest(client)
+    body = _complete_pretest(client)
+    assert db.get_exam_meta(body["exam_id"])["calibration_enabled"] is True
+
+    practice = client.post("/api/exams/start", json={"num_questions": 3, "calibration": False})
+    assert practice.status_code == 200
+    assert db.get_exam_meta(practice.json()["exam_id"])["calibration_enabled"] is False
+
+
 def test_consent_not_required_while_study_is_off(client, monkeypatch):
     monkeypatch.setattr(study, "is_enabled", lambda: False)
     _login(client, consent=False)
@@ -681,9 +693,11 @@ def test_pretest_is_not_counted_for_the_tour(client):
 
 
 def test_practice_submission_rules_are_unchanged(client, monkeypatch):
-    """Practice exams keep their old behaviour: partial answers are scored, no owner check."""
+    """Practice exams keep their old behaviour: partial answers are scored, no owner check.
+    (Each answer needs a confidence rating, as every practice with calibration on does.)"""
     monkeypatch.setattr(study, "is_enabled", lambda: False)
     exam = client.post("/api/exams/start", json={"num_questions": 3}).json()
     first = exam["questions"][0]["id"]
-    response = client.post(f"/api/exams/{exam['exam_id']}/submit", json={"answers": {str(first): 0}})
+    response = client.post(f"/api/exams/{exam['exam_id']}/submit",
+                           json={"answers": {str(first): 0}, "confidence": {str(first): 70}})
     assert response.status_code == 200

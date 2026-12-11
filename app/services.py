@@ -38,6 +38,14 @@ class AssessmentResultsHiddenError(PermissionError):
     """Results were requested for a study assessment, which participants never see."""
 
 
+class CalibrationMismatchError(ValueError):
+    """
+    A request doesn't match the exam's calibration setting: confidence ratings or
+    predictions for an exam with calibration off, a rating missing (or outside
+    0-100) for an exam with calibration on, or calibration off where it must be on.
+    """
+
+
 class ExamAlreadyCompletedError(ValueError):
     """Raised when topic predictions are sent for an exam that has already been submitted."""
 
@@ -145,6 +153,7 @@ def save_topic_predictions(exam_id: int, predictions: Dict[str, int]) -> Dict:
         ValueError: exam not found
         ExamAlreadyCompletedError: the exam has already been submitted
         InvalidTopicPredictionError: unknown unit, or a value outside 0..questions in that unit
+        CalibrationMismatchError: the exam was started with calibration off
     
     Used by: routers/exams.py POST /api/exams/{exam_id}/topic-predictions
     """
@@ -153,6 +162,8 @@ def save_topic_predictions(exam_id: int, predictions: Dict[str, int]) -> Dict:
         raise ValueError(f"Exam {exam_id} not found")
     if exam_data.get("completed_at") is not None:
         raise ExamAlreadyCompletedError("Topic predictions must be made before the exam is submitted")
+    if not exam_data["calibration_enabled"]:
+        raise CalibrationMismatchError("This exam was started with calibration off: it takes no predictions")
     
     topics = _exam_topics(exam_data["questions"])
     normalized = {str(unit): value for unit, value in predictions.items()}
@@ -186,7 +197,8 @@ def save_topic_predictions(exam_id: int, predictions: Dict[str, int]) -> Dict:
 
 
 def start_exam(num_questions: int = 5, user_id: str = None,
-               units: Optional[List[str]] = None, guided: bool = False) -> Dict:
+               units: Optional[List[str]] = None, guided: bool = False,
+               calibration: bool = True) -> Dict:
     """
     Initialize a new exam with random questions.
     
@@ -198,13 +210,19 @@ def start_exam(num_questions: int = 5, user_id: str = None,
                questions than requested, the exam uses all of them.
         guided: True when this is the guided first practice (onboarding tour);
                 stored so History can label it. Scoring is unchanged.
+        calibration: False for questions only: no confidence ratings and no
+                score or topic predictions, so no calibration feedback. Fixed
+                for the exam once it is created.
     
     Raises:
         InvalidTopicsError: units is empty or contains an unknown unit
+        CalibrationMismatchError: calibration off for the guided first practice,
+            which teaches calibration
     
     Returns:
         Dictionary containing:
         - exam_id: Newly created exam instance ID
+        - calibration_enabled: Whether the exam asks for confidence and predictions
         - questions: List of question objects (without correct answers)
     
     Process:
@@ -227,6 +245,9 @@ def start_exam(num_questions: int = 5, user_id: str = None,
         ]
     }
     """
+    if guided and not calibration:
+        raise CalibrationMismatchError("The guided practice always includes calibration")
+    
     if units is not None:
         units = list(dict.fromkeys(str(u) for u in units))  # de-duplicate, keep order
         if not units:
@@ -243,10 +264,12 @@ def start_exam(num_questions: int = 5, user_id: str = None,
     question_ids = [q["id"] for q in questions]
     
     # Create exam instance (with optional user_id)
-    exam_id = db.create_exam(question_ids, user_id=user_id, is_guided=guided)
+    exam_id = db.create_exam(question_ids, user_id=user_id, is_guided=guided,
+                             calibration_enabled=calibration)
     
     return {
         "exam_id": exam_id,
+        "calibration_enabled": calibration,
         "questions": questions
     }
 
@@ -267,6 +290,30 @@ def _check_assessment_submission(meta: Dict, answers: Dict[int, int],
         conf = confidence.get(question_id)
         if answers.get(question_id) is None or not isinstance(conf, int) or not 0 <= conf <= 100:
             raise IncompleteAssessmentError("Answer every question and rate your confidence before submitting")
+
+
+def _check_calibration_submission(meta: Dict, answers: Dict[int, int],
+                                  confidence: Optional[Dict[int, int]],
+                                  predicted_score: Optional[int]) -> None:
+    """
+    Make a submission match the exam's calibration setting, so the stored flag
+    can be trusted: with calibration on, every answered question has a 0-100
+    confidence rating; with it off, there are no ratings and no score prediction.
+    """
+    ratings = {qid: conf for qid, conf in (confidence or {}).items() if conf is not None}
+    if not meta["calibration_enabled"]:
+        if ratings or predicted_score is not None:
+            raise CalibrationMismatchError(
+                "This exam was started with calibration off: send answers only, "
+                "without confidence ratings or a score prediction"
+            )
+        return
+    for question_id, answer in answers.items():
+        if answer is None:
+            continue
+        conf = ratings.get(question_id)
+        if not isinstance(conf, int) or isinstance(conf, bool) or not 0 <= conf <= 100:
+            raise CalibrationMismatchError("Rate your confidence (0 to 100) for every answer before submitting")
 
 
 def submit_exam(exam_id: int, answers: Dict[str, int], confidence: Dict[str, int] = None,
@@ -298,6 +345,8 @@ def submit_exam(exam_id: int, answers: Dict[str, int], confidence: Dict[str, int
     Raises:
         ValueError: If exam not found
         InvalidPredictionError: If predicted_score is outside 0..total questions
+        CalibrationMismatchError: confidence or a prediction sent for an exam
+            with calibration off, or a rating missing for an exam with it on
     
     Process:
     1. Convert answer keys to integers
@@ -316,10 +365,14 @@ def submit_exam(exam_id: int, answers: Dict[str, int], confidence: Dict[str, int
     int_answers = {int(k): v for k, v in answers.items()}
     int_confidence = {int(k): v for k, v in confidence.items()} if confidence else None
     
-    # Study assessments (the pre-test) have stricter rules than practice
     meta = db.get_exam_meta(exam_id)
-    if meta and meta["assessment"]:
+    if not meta:
+        raise ValueError(f"Exam {exam_id} not found")
+    
+    # Study assessments (the pre-test) have stricter rules than practice
+    if meta["assessment"]:
         _check_assessment_submission(meta, int_answers, int_confidence, user_id)
+    _check_calibration_submission(meta, int_answers, int_confidence, predicted_score)
     
     # Save user answers and confidence to database
     db.save_exam_answers(exam_id, int_answers, int_confidence)
@@ -409,7 +462,7 @@ def submit_exam(exam_id: int, answers: Dict[str, int], confidence: Dict[str, int
     
     # A study assessment (the pre-test) is scored and stored for the research,
     # but the participant gets a confirmation only: no score, answers or feedback
-    if meta and meta["assessment"]:
+    if meta["assessment"]:
         return {"exam_id": exam_id, "assessment": meta["assessment"], "submitted": True}
     
     return {
@@ -417,6 +470,7 @@ def submit_exam(exam_id: int, answers: Dict[str, int], confidence: Dict[str, int
         "score": score,
         "total": total_questions,
         "percentage": round(percentage, 2),
+        "calibration_enabled": exam_data["calibration_enabled"],
         "brier_score": round(brier_score, 3) if brier_score is not None else None,
         "bias_score": round(bias_score, 3) if bias_score is not None else None,
         "average_confidence": round(average_confidence, 1) if average_confidence is not None else None,
@@ -524,6 +578,7 @@ def get_exam_results(exam_id: int) -> Dict:
         "score": score,
         "total": total_questions,
         "percentage": round(percentage, 2),
+        "calibration_enabled": exam_data["calibration_enabled"],
         "brier_score": round(brier_score, 3) if brier_score is not None else None,
         "bias_score": round(bias_score, 3) if bias_score is not None else None,
         "average_confidence": round(average_confidence, 1) if average_confidence is not None else None,
@@ -661,6 +716,8 @@ def _clean_association(association: Optional[Dict], exam: Dict) -> tuple:
         raise InvalidNoteError(
             f"Association type must be one of: {', '.join(NOTE_ASSOCIATION_TYPES)}"
         )
+    if assoc_type == "calibration" and not exam["calibration_enabled"]:
+        raise InvalidNoteError("This exam was taken with calibration off, so it has no calibration results")
     if assoc_type == "topic":
         unit = str(association.get("id") or "").strip()
         if not unit:

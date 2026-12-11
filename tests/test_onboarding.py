@@ -193,7 +193,8 @@ def test_guided_exam_counts_in_trends_and_scores_normally(client):
 def test_guided_defaults_to_false(client):
     _login(client, "h@example.com")
     exam = client.post("/api/exams/start", json={"num_questions": 1}).json()
+    qid = str(exam["questions"][0]["id"])
     client.post(f"/api/exams/{exam['exam_id']}/submit",
-                json={"answers": {str(exam["questions"][0]["id"]): 0}})
+                json={"answers": {qid: 0}, "confidence": {qid: 50}})
 
     assert client.get("/api/exams/history").json()["exams"][0]["is_guided"] is False

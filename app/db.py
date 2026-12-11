@@ -509,6 +509,19 @@ def init_db():
             if 'is_guided' not in columns:
                 cursor.execute("ALTER TABLE exams ADD COLUMN is_guided INTEGER NOT NULL DEFAULT 0")
         
+        # Migration: Add calibration_enabled column. 1 = the exam asks for
+        # confidence ratings and score/topic predictions; 0 = questions only.
+        # Chosen when the exam is generated and fixed for that exam. Existing
+        # exams were all taken with calibration, so the default is 1.
+        if DATABASE_URL:
+            cursor.execute(
+                "ALTER TABLE exams ADD COLUMN IF NOT EXISTS calibration_enabled INTEGER NOT NULL DEFAULT 1"
+            )
+        else:
+            cursor.execute("PRAGMA table_info(exams)")
+            if 'calibration_enabled' not in [row[1] for row in cursor.fetchall()]:
+                cursor.execute("ALTER TABLE exams ADD COLUMN calibration_enabled INTEGER NOT NULL DEFAULT 1")
+        
         # Create index on user_id for exam history queries
         cursor.execute("""
             CREATE INDEX IF NOT EXISTS idx_exams_user_id 
@@ -918,7 +931,7 @@ def get_assessment_exam(user_id: str, assessment: str) -> Optional[Dict]:
 
 
 def create_exam(question_ids: List[int], user_id: str = None, is_guided: bool = False,
-                assessment: Optional[str] = None) -> int:
+                assessment: Optional[str] = None, calibration_enabled: bool = True) -> int:
     """
     Create a new exam instance.
     
@@ -929,6 +942,8 @@ def create_exam(question_ids: List[int], user_id: str = None, is_guided: bool = 
         assessment: Study assessment name (e.g. "pretest"); None for practice.
                     A second attempt for the same user raises the database's
                     integrity error (unique index idx_exams_user_assessment).
+        calibration_enabled: False for an exam with no confidence ratings or
+                    predictions (questions only)
     
     Returns:
         The newly created exam ID
@@ -945,16 +960,18 @@ def create_exam(question_ids: List[int], user_id: str = None, is_guided: bool = 
         placeholder = "%s" if DATABASE_URL else "?"
         
         guided = 1 if is_guided else 0
+        calibration = 1 if calibration_enabled else 0
         if user_id:
             cursor.execute(
-                f"INSERT INTO exams (question_ids, user_id, is_guided, assessment) "
-                f"VALUES ({placeholder}, {placeholder}, {placeholder}, {placeholder})",
-                (json.dumps(question_ids), user_id, guided, assessment)
+                f"INSERT INTO exams (question_ids, user_id, is_guided, assessment, calibration_enabled) "
+                f"VALUES ({placeholder}, {placeholder}, {placeholder}, {placeholder}, {placeholder})",
+                (json.dumps(question_ids), user_id, guided, assessment, calibration)
             )
         else:
             cursor.execute(
-                f"INSERT INTO exams (question_ids, is_guided) VALUES ({placeholder}, {placeholder})",
-                (json.dumps(question_ids), guided)
+                f"INSERT INTO exams (question_ids, is_guided, calibration_enabled) "
+                f"VALUES ({placeholder}, {placeholder}, {placeholder})",
+                (json.dumps(question_ids), guided, calibration)
             )
         
         # Get last inserted ID (different for SQLite vs PostgreSQL)
@@ -1011,6 +1028,7 @@ def get_exam_with_answers(exam_id: int) -> Optional[Dict]:
         - user_answers: Dict of question_id -> user_answer_index
         - user_confidence: Dict of question_id -> confidence (1=Confident, 0=Not Confident)
         - score: Final score (may be None if not yet submitted)
+        - calibration_enabled: False for an exam taken without confidence ratings
         - completed_at: Completion timestamp (may be None)
         
         Returns None if exam not found.
@@ -1113,8 +1131,14 @@ def get_exam_with_answers(exam_id: int) -> Optional[Dict]:
             "score": exam_dict["score"],
             "predicted_score": exam_dict.get("predicted_score"),
             "topic_predictions": _fetch_topic_predictions(cursor, exam_id),
+            "calibration_enabled": _calibration_flag(exam_dict.get("calibration_enabled")),
             "completed_at": exam_dict["completed_at"]
         }
+
+
+def _calibration_flag(value) -> bool:
+    """An exams.calibration_enabled value as a bool (NULL counts as on, the column's default)."""
+    return value is None or bool(value)
 
 
 def _fetch_topic_predictions(cursor, exam_id: int) -> Dict[str, int]:
@@ -1202,7 +1226,8 @@ def get_exam_meta(exam_id: int) -> Optional[Dict]:
 
     Returns:
         {"id", "user_id", "completed_at", "question_ids": [int, ...],
-         "units": {unit, ...}, "assessment": "pretest" | None} or None if not found. "units" holds the non-empty
+         "units": {unit, ...}, "assessment": "pretest" | None,
+         "calibration_enabled": bool} or None if not found. "units" holds the non-empty
         units (topics) of the exam's questions.
 
     Used by: services.py note functions and submit_exam()
@@ -1211,7 +1236,8 @@ def get_exam_meta(exam_id: int) -> Optional[Dict]:
         cursor = conn.cursor()
         placeholder = "%s" if DATABASE_URL else "?"
         cursor.execute(
-            f"SELECT id, user_id, completed_at, question_ids, assessment FROM exams WHERE id = {placeholder}",
+            f"SELECT id, user_id, completed_at, question_ids, assessment, calibration_enabled "
+            f"FROM exams WHERE id = {placeholder}",
             (exam_id,)
         )
         row = cursor.fetchone()
@@ -1234,6 +1260,7 @@ def get_exam_meta(exam_id: int) -> Optional[Dict]:
             "question_ids": question_ids,
             "units": units,
             "assessment": row["assessment"],
+            "calibration_enabled": _calibration_flag(row["calibration_enabled"]),
         }
 
 
@@ -1803,6 +1830,7 @@ def get_user_exams(user_id: str, limit: int = 50, offset: int = 0) -> List[Dict]
         - total_questions: Number of questions in exam
         - percentage: Score percentage
         - is_guided: True for the guided first practice
+        - calibration_enabled: False for an exam taken without confidence ratings
     
     Ordered by completed_at DESC (most recently completed first).
     
@@ -1821,6 +1849,7 @@ def get_user_exams(user_id: str, limit: int = 50, offset: int = 0) -> List[Dict]
                 score,
                 predicted_score,
                 is_guided,
+                calibration_enabled,
                 user_id
             FROM exams
             WHERE user_id = {placeholder} AND completed_at IS NOT NULL
@@ -1867,7 +1896,8 @@ def get_user_exams(user_id: str, limit: int = 50, offset: int = 0) -> List[Dict]
                 "percentage": percentage,
                 "predicted_score": predicted_score,
                 "predicted_percentage": predicted_percentage,
-                "is_guided": bool(row_dict.get("is_guided"))
+                "is_guided": bool(row_dict.get("is_guided")),
+                "calibration_enabled": _calibration_flag(row_dict.get("calibration_enabled"))
             })
         
         return exams
@@ -1923,6 +1953,11 @@ def get_user_exam_trends(user_id: str) -> List[Dict]:
         - predicted_score: Exam-level predicted number correct (may be None)
         - predicted_percentage: Predicted score as percentage (may be None)
         - total_questions: Number of questions in exam
+        - calibration_enabled: False for an exam taken without confidence ratings;
+          its average_confidence, brier_score and bias_score are None
+    
+    Exam numbers count every exam, with or without calibration, so the
+    accuracy and calibration charts line up exam by exam.
     
     Used by: Longitudinal tracking charts (Phase 3)
     """
@@ -1937,6 +1972,7 @@ def get_user_exam_trends(user_id: str) -> List[Dict]:
                 e.id as exam_id,
                 e.completed_at,
                 e.predicted_score,
+                e.calibration_enabled,
                 ea.question_id,
                 ea.user_answer,
                 ea.confidence,
@@ -1970,6 +2006,7 @@ def get_user_exam_trends(user_id: str) -> List[Dict]:
                     "exam_id": exam_id,
                     "completed_at": row_dict["completed_at"],
                     "predicted_score": row_dict.get("predicted_score"),
+                    "calibration_enabled": _calibration_flag(row_dict.get("calibration_enabled")),
                     "correct_count": 0,
                     "total_questions": 0,
                     "confidence_sum": 0,
@@ -2032,7 +2069,8 @@ def get_user_exam_trends(user_id: str) -> List[Dict]:
                 "bias_score": round(bias_score, 3) if bias_score is not None else None,
                 "predicted_score": predicted_score,
                 "predicted_percentage": round(predicted_percentage, 2) if predicted_percentage is not None else None,
-                "total_questions": exam_data["total_questions"]
+                "total_questions": exam_data["total_questions"],
+                "calibration_enabled": exam_data["calibration_enabled"]
             })
             exam_number += 1
         
@@ -2055,6 +2093,9 @@ def get_user_statistics(user_id: str) -> Dict:
         - average_confidence: Average confidence across all questions
         - average_brier_score: Average Brier score
         - average_bias_score: Average bias score
+        - calibrated_exams: Exams with confidence ratings, the ones the
+          confidence, Brier and bias figures come from. Exams taken with
+          calibration off count towards accuracy only.
     
     Used by: Statistics endpoints (Phase 3 prep)
     """
@@ -2068,6 +2109,7 @@ def get_user_statistics(user_id: str) -> Dict:
             SELECT 
                 e.id as exam_id,
                 e.score,
+                e.calibration_enabled,
                 ea.question_id,
                 ea.user_answer,
                 ea.confidence,
@@ -2089,11 +2131,13 @@ def get_user_statistics(user_id: str) -> Dict:
                 "accuracy": None,
                 "average_confidence": None,
                 "average_brier_score": None,
-                "average_bias_score": None
+                "average_bias_score": None,
+                "calibrated_exams": 0
             }
         
         # Process results
         exam_ids = set()
+        calibrated_exam_ids = set()
         correct_count = 0
         confidence_sum = 0
         confidence_count = 0
@@ -2122,8 +2166,10 @@ def get_user_statistics(user_id: str) -> Dict:
             if is_correct:
                 correct_count += 1
             
-            # Calculate metrics if confidence provided
-            if confidence is not None:
+            # Calculate metrics if confidence provided (only exams with
+            # calibration on have ratings)
+            if confidence is not None and _calibration_flag(row_dict.get("calibration_enabled")):
+                calibrated_exam_ids.add(row_dict["exam_id"])
                 confidence_sum += confidence
                 confidence_count += 1
                 
@@ -2150,7 +2196,8 @@ def get_user_statistics(user_id: str) -> Dict:
             "accuracy": round(accuracy, 2) if accuracy is not None else None,
             "average_confidence": round(average_confidence, 1) if average_confidence is not None else None,
             "average_brier_score": round(average_brier, 3) if average_brier is not None else None,
-            "average_bias_score": round(average_bias, 3) if average_bias is not None else None
+            "average_bias_score": round(average_bias, 3) if average_bias is not None else None,
+            "calibrated_exams": len(calibrated_exam_ids)
         }
 
 

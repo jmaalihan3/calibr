@@ -62,3 +62,6 @@ frontend/debug-*.html
 
 # Windows download metadata (WSL)
 *:Zone.Identifier
+
+# Secrets
+resend-api.txt

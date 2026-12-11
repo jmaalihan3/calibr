@@ -14,6 +14,12 @@ from unittest.mock import patch, MagicMock
 from app import services
 
 
+def practice_meta(calibration=True):
+    """db.get_exam_meta() for a practice exam (not a study assessment)."""
+    return {"id": 1, "user_id": None, "completed_at": None, "question_ids": [1, 2, 3],
+            "units": {"1", "6"}, "assessment": None, "calibration_enabled": calibration}
+
+
 @pytest.fixture
 def mock_questions():
     """
@@ -55,6 +61,7 @@ def mock_exam_data():
         "user_answers": {1: 1, 2: 2},
         "user_confidence": {1: 1, 2: 0},
         "score": None,
+        "calibration_enabled": True,
         "completed_at": None
     }
 
@@ -77,7 +84,8 @@ def test_start_exam(mock_db, mock_questions):
     
     # Verify database calls
     mock_db.get_random_questions.assert_called_once_with(count=2, units=None)
-    mock_db.create_exam.assert_called_once_with([1, 2], user_id=None, is_guided=False)
+    mock_db.create_exam.assert_called_once_with([1, 2], user_id=None, is_guided=False,
+                                                calibration_enabled=True)
 
 
 @patch('app.services.db')
@@ -87,11 +95,11 @@ def test_submit_exam_all_correct(mock_db, mock_exam_data):
     """
     # Setup mocks
     mock_db.get_exam_with_answers.return_value = mock_exam_data
-    mock_db.get_exam_meta.return_value = None  # a practice exam (not a study assessment)
+    mock_db.get_exam_meta.return_value = practice_meta()
     
     # Submit with all correct answers
     answers = {"1": 1, "2": 2}  # String keys from JSON
-    result = services.submit_exam(exam_id=1, answers=answers)
+    result = services.submit_exam(exam_id=1, answers=answers, confidence={"1": 90, "2": 70})
     
     # Verify score
     assert result['score'] == 2
@@ -108,7 +116,7 @@ def test_submit_exam_all_correct(mock_db, mock_exam_data):
         assert 'correct_answer' in res
     
     # Verify database calls
-    mock_db.save_exam_answers.assert_called_once_with(1, {1: 1, 2: 2}, None)
+    mock_db.save_exam_answers.assert_called_once_with(1, {1: 1, 2: 2}, {1: 90, 2: 70})
     mock_db.update_exam_score.assert_called_once_with(1, 2, None)
 
 
@@ -120,11 +128,11 @@ def test_submit_exam_partial_correct(mock_db, mock_exam_data):
     # Setup mocks
     mock_exam_data['user_answers'] = {1: 1, 2: 0}  # Second answer wrong
     mock_db.get_exam_with_answers.return_value = mock_exam_data
-    mock_db.get_exam_meta.return_value = None  # a practice exam (not a study assessment)
+    mock_db.get_exam_meta.return_value = practice_meta()
     
     # Submit with one wrong answer
     answers = {"1": 1, "2": 0}
-    result = services.submit_exam(exam_id=1, answers=answers)
+    result = services.submit_exam(exam_id=1, answers=answers, confidence={"1": 80, "2": 60})
     
     # Verify score
     assert result['score'] == 1
@@ -146,7 +154,7 @@ def test_submit_exam_not_found(mock_db):
     """
     # Setup mock to return None (exam not found)
     mock_db.get_exam_with_answers.return_value = None
-    mock_db.get_exam_meta.return_value = None  # a practice exam (not a study assessment)
+    mock_db.get_exam_meta.return_value = None
     
     # Should raise ValueError
     with pytest.raises(ValueError, match="Exam 999 not found"):
@@ -162,7 +170,7 @@ def test_get_exam_results(mock_db, mock_exam_data):
     mock_exam_data['score'] = 2
     mock_exam_data['completed_at'] = "2026-10-21T04:22:00"
     mock_db.get_exam_with_answers.return_value = mock_exam_data
-    mock_db.get_exam_meta.return_value = None  # a practice exam (not a study assessment)
+    mock_db.get_exam_meta.return_value = practice_meta()
     
     # Get results
     result = services.get_exam_results(exam_id=1)
@@ -182,7 +190,7 @@ def test_get_exam_results_not_found(mock_db):
     """
     # Setup mock to return None
     mock_db.get_exam_with_answers.return_value = None
-    mock_db.get_exam_meta.return_value = None  # a practice exam (not a study assessment)
+    mock_db.get_exam_meta.return_value = practice_meta()
     
     # Should raise ValueError
     with pytest.raises(ValueError, match="Exam 999 not found"):
@@ -198,11 +206,11 @@ def test_submit_exam_converts_string_keys(mock_db, mock_exam_data):
     """
     # Setup mock
     mock_db.get_exam_with_answers.return_value = mock_exam_data
-    mock_db.get_exam_meta.return_value = None  # a practice exam (not a study assessment)
+    mock_db.get_exam_meta.return_value = practice_meta()
     
     # Submit with string keys
     answers = {"1": 1, "2": 2}
-    services.submit_exam(exam_id=1, answers=answers)
+    services.submit_exam(exam_id=1, answers=answers, confidence={"1": 50, "2": 50})
     
     # Verify save_exam_answers called with integer keys
     call_args = mock_db.save_exam_answers.call_args
@@ -239,9 +247,10 @@ def test_submit_exam_with_prediction(mock_db, mock_exam_data):
     """Prediction is stored and compared against the actual score."""
     mock_exam_data['user_answers'] = {1: 1, 2: 0}  # 1 of 2 correct
     mock_db.get_exam_with_answers.return_value = mock_exam_data
-    mock_db.get_exam_meta.return_value = None  # a practice exam (not a study assessment)
+    mock_db.get_exam_meta.return_value = practice_meta()
 
-    result = services.submit_exam(exam_id=1, answers={"1": 1, "2": 0}, predicted_score=2)
+    result = services.submit_exam(exam_id=1, answers={"1": 1, "2": 0}, confidence={"1": 80, "2": 60},
+                                  predicted_score=2)
 
     assert result['predicted_score'] == 2
     assert result['predicted_percentage'] == 100.0
@@ -253,9 +262,9 @@ def test_submit_exam_with_prediction(mock_db, mock_exam_data):
 def test_submit_exam_without_prediction(mock_db, mock_exam_data):
     """Prediction fields are None when no prediction is given."""
     mock_db.get_exam_with_answers.return_value = mock_exam_data
-    mock_db.get_exam_meta.return_value = None  # a practice exam (not a study assessment)
+    mock_db.get_exam_meta.return_value = practice_meta()
 
-    result = services.submit_exam(exam_id=1, answers={"1": 1, "2": 2})
+    result = services.submit_exam(exam_id=1, answers={"1": 1, "2": 2}, confidence={"1": 80, "2": 60})
 
     assert result['predicted_score'] is None
     assert result['predicted_percentage'] is None
@@ -266,10 +275,11 @@ def test_submit_exam_without_prediction(mock_db, mock_exam_data):
 def test_submit_exam_prediction_out_of_range(mock_db, mock_exam_data):
     """Prediction greater than total questions is rejected before scoring."""
     mock_db.get_exam_with_answers.return_value = mock_exam_data
-    mock_db.get_exam_meta.return_value = None  # a practice exam (not a study assessment)
+    mock_db.get_exam_meta.return_value = practice_meta()
 
     with pytest.raises(services.InvalidPredictionError):
-        services.submit_exam(exam_id=1, answers={"1": 1, "2": 2}, predicted_score=3)
+        services.submit_exam(exam_id=1, answers={"1": 1, "2": 2}, confidence={"1": 80, "2": 60},
+                             predicted_score=3)
 
     mock_db.update_exam_score.assert_not_called()
 
@@ -281,7 +291,7 @@ def test_get_exam_results_includes_prediction(mock_db, mock_exam_data):
     mock_exam_data['predicted_score'] = 1
     mock_exam_data['completed_at'] = "2026-10-21T04:22:00"
     mock_db.get_exam_with_answers.return_value = mock_exam_data
-    mock_db.get_exam_meta.return_value = None  # a practice exam (not a study assessment)
+    mock_db.get_exam_meta.return_value = practice_meta()
 
     result = services.get_exam_results(exam_id=1)
 
@@ -359,6 +369,7 @@ def topic_exam_data():
         "user_confidence": {},
         "score": None,
         "completed_at": None,
+        "calibration_enabled": True,
         "topic_predictions": {},
     }
 
@@ -367,7 +378,7 @@ def topic_exam_data():
 def test_save_topic_predictions(mock_db, topic_exam_data):
     """Valid predictions are stored with unit keys as strings."""
     mock_db.get_exam_with_answers.return_value = topic_exam_data
-    mock_db.get_exam_meta.return_value = None  # a practice exam (not a study assessment)
+    mock_db.get_exam_meta.return_value = practice_meta()
 
     result = services.save_topic_predictions(1, {"1": 2, "6": 0})
 
@@ -382,7 +393,7 @@ def test_save_topic_predictions(mock_db, topic_exam_data):
 def test_save_topic_predictions_unknown_unit(mock_db, topic_exam_data):
     """A unit that is not in the exam is rejected."""
     mock_db.get_exam_with_answers.return_value = topic_exam_data
-    mock_db.get_exam_meta.return_value = None  # a practice exam (not a study assessment)
+    mock_db.get_exam_meta.return_value = practice_meta()
 
     with pytest.raises(services.InvalidTopicPredictionError):
         services.save_topic_predictions(1, {"3": 1})
@@ -393,7 +404,7 @@ def test_save_topic_predictions_unknown_unit(mock_db, topic_exam_data):
 def test_save_topic_predictions_above_unit_count(mock_db, topic_exam_data):
     """Predicting more correct than the unit's question count is rejected."""
     mock_db.get_exam_with_answers.return_value = topic_exam_data
-    mock_db.get_exam_meta.return_value = None  # a practice exam (not a study assessment)
+    mock_db.get_exam_meta.return_value = practice_meta()
 
     with pytest.raises(services.InvalidTopicPredictionError):
         services.save_topic_predictions(1, {"6": 2})
@@ -405,7 +416,7 @@ def test_save_topic_predictions_after_submission(mock_db, topic_exam_data):
     """Predictions can't be made once the exam is completed."""
     topic_exam_data["completed_at"] = "2026-11-12T10:00:00"
     mock_db.get_exam_with_answers.return_value = topic_exam_data
-    mock_db.get_exam_meta.return_value = None  # a practice exam (not a study assessment)
+    mock_db.get_exam_meta.return_value = practice_meta()
 
     with pytest.raises(services.ExamAlreadyCompletedError):
         services.save_topic_predictions(1, {"1": 1})
@@ -415,7 +426,7 @@ def test_save_topic_predictions_after_submission(mock_db, topic_exam_data):
 @patch('app.services.db')
 def test_save_topic_predictions_exam_not_found(mock_db):
     mock_db.get_exam_with_answers.return_value = None
-    mock_db.get_exam_meta.return_value = None  # a practice exam (not a study assessment)
+    mock_db.get_exam_meta.return_value = None
     with pytest.raises(ValueError):
         services.save_topic_predictions(99, {"1": 1})
 
@@ -426,9 +437,10 @@ def test_submit_exam_includes_topic_breakdown(mock_db, topic_exam_data):
     topic_exam_data["user_answers"] = {1: 0, 2: 0, 3: 0}  # Q1 right, Q2 wrong, Q3 right
     topic_exam_data["topic_predictions"] = {"1": 2, "6": 0}
     mock_db.get_exam_with_answers.return_value = topic_exam_data
-    mock_db.get_exam_meta.return_value = None  # a practice exam (not a study assessment)
+    mock_db.get_exam_meta.return_value = practice_meta()
 
-    result = services.submit_exam(exam_id=1, answers={"1": 0, "2": 0, "3": 0})
+    result = services.submit_exam(exam_id=1, answers={"1": 0, "2": 0, "3": 0},
+                                  confidence={"1": 70, "2": 70, "3": 70})
 
     assert result["topic_predictions"] == [
         {"unit": "1", "unit_name": "Analyzing Categorical Data", "total": 2, "correct": 1,
@@ -447,7 +459,7 @@ def test_topic_breakdown_partial_predictions(mock_db, topic_exam_data):
     topic_exam_data["topic_predictions"] = {"1": 1}
     topic_exam_data["completed_at"] = "2026-11-12T10:00:00"
     mock_db.get_exam_with_answers.return_value = topic_exam_data
-    mock_db.get_exam_meta.return_value = None  # a practice exam (not a study assessment)
+    mock_db.get_exam_meta.return_value = practice_meta()
 
     result = services.get_exam_results(exam_id=1)
 
@@ -462,8 +474,8 @@ def test_topic_breakdown_partial_predictions(mock_db, topic_exam_data):
 def test_results_without_topic_predictions(mock_db, topic_exam_data):
     """No predictions → empty topic_predictions list."""
     mock_db.get_exam_with_answers.return_value = topic_exam_data
-    mock_db.get_exam_meta.return_value = None  # a practice exam (not a study assessment)
+    mock_db.get_exam_meta.return_value = practice_meta()
 
-    result = services.submit_exam(exam_id=1, answers={"1": 0})
+    result = services.submit_exam(exam_id=1, answers={"1": 0}, confidence={"1": 70})
 
     assert result["topic_predictions"] == []

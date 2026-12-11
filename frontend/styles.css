@@ -1562,6 +1562,27 @@ header h1 { font: 1.6rem/1.2 Georgia, serif; color: var(--studio-ink); }
 .topic-count { font-size: 0.85rem; color: var(--studio-muted); white-space: nowrap; }
 .topic-status { color: var(--studio-muted); font-size: 0.95rem; }
 .topic-hint { margin: 8px 0 0; font-size: 0.9rem; color: var(--studio-bad); }
+.calibration-field { margin: 0 0 24px; max-width: 540px; }
+.calibration-hint { margin: 8px 0 0; font-size: 0.9rem; color: var(--studio-muted); }
+/* "What changes?": a compact on/off table; .calib-explain gives the shared disclosure look */
+.calibration-explain { --res-muted: var(--studio-muted); font-size: 0.875rem; }
+.calibration-compare { width: 100%; margin: 10px 0 4px; border-collapse: collapse; color: var(--studio-ink-2); }
+.calibration-compare th, .calibration-compare td { padding: 7px 10px 7px 0; border-bottom: 1px solid var(--studio-line); text-align: left; vertical-align: top; }
+.calibration-compare thead th { color: var(--studio-ink); font-weight: 600; }
+.calibration-compare tbody th { width: 30%; color: var(--studio-ink); font-weight: 500; }
+.calibration-compare td { width: 35%; }
+/* Phones: each row becomes a short stacked list (no sideways scrolling) */
+@media (max-width: 600px) {
+    .calibration-compare thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+    .calibration-compare tr { display: block; padding: 8px 0; border-bottom: 1px solid var(--studio-line); }
+    .calibration-compare th, .calibration-compare td,
+    .calibration-compare tbody th { display: block; width: auto; padding: 2px 0; border: 0; }
+    .calibration-compare tbody th { font-weight: 600; }
+    .calibration-compare td::before { content: attr(data-label) ": "; font-weight: 600; color: var(--studio-ink); }
+}
+.card .results-calibration-off { margin: 0 0 18px; font-size: 0.95rem; color: var(--studio-muted); }
+.history-calibration-off { color: var(--studio-muted); }
+.stat-note { margin-top: 4px; font-size: 0.8rem; color: var(--studio-muted); }
 .btn { min-height: 46px; padding: 12px 24px; border-radius: 7px; font-weight: 600; }
 .btn:hover { transform: none; }
 .btn-secondary { background: var(--studio-soft); color: var(--studio-forest); border: 1px solid var(--studio-line); }

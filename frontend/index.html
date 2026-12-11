@@ -532,6 +532,35 @@
                     </select>
                 </div>
                 
+                <!-- Calibration switch: on by default for every new exam (app.js resets it);
+                     hidden during the guided tour, which always includes calibration (onboarding.js) -->
+                <div id="calibration-field" class="calibration-field">
+                    <label class="topic-option calibration-option" for="calibration-toggle">
+                        <input type="checkbox" id="calibration-toggle" checked autocomplete="off" aria-describedby="calibration-hint">
+                        <span class="topic-name">Calibration</span>
+                    </label>
+                    <!-- Says what the current setting does; app.js swaps the text when the switch changes -->
+                    <p id="calibration-hint" class="calibration-hint">Rate how sure you are of each answer and predict your score, then compare them with your results.</p>
+                    <details class="calib-explain calibration-explain">
+                        <summary>What changes?</summary>
+                        <table class="calibration-compare">
+                            <caption class="visually-hidden">What an exam includes with calibration on and off</caption>
+                            <thead>
+                                <tr><td></td><th scope="col">On</th><th scope="col">Off</th></tr>
+                            </thead>
+                            <tbody>
+                                <tr><th scope="row">Before the questions</th><td data-label="On">Predict your score in each topic</td><td data-label="Off">—</td></tr>
+                                <tr><th scope="row">Each question</th><td data-label="On">Answer, then rate how sure you are (0–100%)</td><td data-label="Off">Answer only</td></tr>
+                                <tr><th scope="row">Before submitting</th><td data-label="On">Predict your total score</td><td data-label="Off">—</td></tr>
+                                <tr><th scope="row">Results</th><td data-label="On">Score and feedback, plus how your confidence compared with your accuracy</td><td data-label="Off">Score and feedback</td></tr>
+                                <tr><th scope="row">History</th><td data-label="On">Counts towards accuracy and calibration trends</td><td data-label="Off">Counts towards accuracy only</td></tr>
+                            </tbody>
+                        </table>
+                        <p><strong>Why keep it on:</strong> comparing how sure you felt with how you did shows where you’re overconfident or underconfident, so you can decide what to study next.</p>
+                        <p>Turn it off for quick practice. It’s back on for your next exam.</p>
+                    </details>
+                </div>
+                
                 <button id="start-btn" class="btn btn-primary" aria-describedby="topic-hint">Start Exam</button>
                 
 
@@ -686,6 +715,7 @@
                                 <li><strong>Brier Score (top):</strong> Mean squared difference between confidence and correctness (lower is better; 0 = perfect). Always answering 50% scores 0.25.</li>
                                 <li><strong>Calibration Bias (bottom):</strong> Average (confidence - correctness). Above the zero line = overconfident, below = underconfident, on the line = well-calibrated</li>
                             </ul>
+                            <p id="calibration-coverage" hidden></p>
                         </div>
                     </div>
 

@@ -22,6 +22,7 @@ from app import services, study
 from app.services import (
     AssessmentAccessError,
     AssessmentResultsHiddenError,
+    CalibrationMismatchError,
     ExamAlreadyCompletedError,
     IncompleteAssessmentError,
     ExamNotCompletedError,
@@ -50,10 +51,14 @@ class StartExamRequest(BaseModel):
                Omitted/null means all units.
         guided: True for the guided first practice (onboarding tour). Stored so
                 History can label the attempt; scoring is unchanged.
+        calibration: False for questions only: no confidence ratings, no score
+                or topic predictions, no calibration feedback. Defaults to on;
+                the guided first practice must have it on.
     """
     num_questions: int = Field(5, ge=1, le=MAX_QUESTIONS_PER_EXAM)
     units: Optional[List[str]] = Field(None, max_length=50)
     guided: bool = False
+    calibration: bool = True
 
 
 @router.get("/topics")
@@ -82,11 +87,13 @@ class SubmitExamRequest(BaseModel):
     Fields:
         answers: Dictionary mapping question_id (as string) to answer index
                  Example: {"5": 1, "7": 2, "3": 0}
-        confidence: Dictionary mapping question_id (as string) to confidence
-                    1 = Confident, 0 = Not Confident
-                    Example: {"5": 1, "7": 0, "3": 1}
+        confidence: Dictionary mapping question_id (as string) to a 0-100
+                    confidence rating. Required for every answer when the exam
+                    has calibration on; must be omitted (or empty) when it is off.
+                    Example: {"5": 80, "7": 40, "3": 95}
         predicted_score: Optional exam-level prediction of how many questions
-                         the student answered correctly (0..total questions)
+                         the student answered correctly (0..total questions).
+                         Not allowed when the exam has calibration off.
     
     Note: JSON object keys are always strings, converted to int in services layer
     """
@@ -111,12 +118,14 @@ async def start_exam(
         {
             "num_questions": 5,      // optional, 1-20, defaults to 5
             "units": ["1", "6"],     // optional, defaults to all units
-            "guided": false          // optional, true for the guided first practice
+            "guided": false,         // optional, true for the guided first practice
+            "calibration": true      // optional, false for questions only
         }
     
     Response:
         {
             "exam_id": 123,
+            "calibration_enabled": true,
             "questions": [
                 {
                     "id": 5,
@@ -129,7 +138,8 @@ async def start_exam(
     
     Status codes:
         200: Success
-        400: No topics selected, or an unknown topic
+        400: No topics selected, or an unknown topic, or calibration off for
+             the guided first practice
         401: The study is running and the visitor isn't signed in
         403: The study is running and this participant hasn't agreed to the
              current participant information or submitted the background
@@ -152,10 +162,11 @@ async def start_exam(
             num_questions=request.num_questions,
             user_id=user_id,
             units=request.units,
-            guided=request.guided
+            guided=request.guided,
+            calibration=request.calibration
         )
         return result
-    except InvalidTopicsError as e:
+    except (InvalidTopicsError, CalibrationMismatchError) as e:
         raise HTTPException(status_code=400, detail=str(e))
     except (ConsentRequiredError, OnboardingIncompleteError) as e:
         raise HTTPException(status_code=403, detail=str(e))
@@ -200,7 +211,8 @@ async def save_topic_predictions(exam_id: int, request: TopicPredictionsRequest)
     
     Status codes:
         200: Success
-        400: Unit not in this exam, or prediction above that unit's question count
+        400: Unit not in this exam, or prediction above that unit's question
+             count, or the exam was started with calibration off
         404: Exam not found
         409: Exam already submitted
         422: Negative prediction / malformed body
@@ -209,7 +221,7 @@ async def save_topic_predictions(exam_id: int, request: TopicPredictionsRequest)
         return services.save_topic_predictions(exam_id, request.predictions)
     except ExamAlreadyCompletedError as e:
         raise HTTPException(status_code=409, detail=str(e))
-    except InvalidTopicPredictionError as e:
+    except (InvalidTopicPredictionError, CalibrationMismatchError) as e:
         raise HTTPException(status_code=400, detail=str(e))
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
@@ -237,11 +249,11 @@ async def submit_exam(
                 "3": 0
             },
             "confidence": {
-                "5": 1,  // question_id: confidence (1=Confident, 0=Not Confident)
-                "7": 0,
-                "3": 1
+                "5": 80,  // question_id: confidence 0-100 (omit if calibration is off)
+                "7": 40,
+                "3": 95
             },
-            "predicted_score": 4  // optional: predicted number correct
+            "predicted_score": 4  // optional: predicted number correct (omit if calibration is off)
         }
     
     Response:
@@ -249,6 +261,7 @@ async def submit_exam(
             "score": 3,
             "total": 5,
             "percentage": 60.0,
+            "calibration_enabled": true,
             "brier_score": 0.4,
             "predicted_score": 4,
             "predicted_percentage": 80.0,
@@ -261,7 +274,7 @@ async def submit_exam(
                     "user_answer": 1,
                     "correct_answer": 1,
                     "is_correct": true,
-                    "confidence": 1,
+                    "confidence": 80,
                     "calibrated": true
                 },
                 ...
@@ -274,8 +287,10 @@ async def submit_exam(
     Status codes:
         200: Success
         404: Exam not found
-        400: Invalid request data (e.g. predicted_score > total questions), or a
-             study assessment without an answer and confidence for every question
+        400: Invalid request data (e.g. predicted_score > total questions), a
+             study assessment without an answer and confidence for every question,
+             or a submission that doesn't match the exam's calibration setting
+             (a missing rating with calibration on; ratings or a prediction with it off)
         403: A study assessment submitted by someone other than its participant
         409: A study assessment that has already been submitted
         500: Server error
@@ -286,7 +301,7 @@ async def submit_exam(
             user_id=user["id"] if user else None
         )
         return result
-    except (InvalidPredictionError, IncompleteAssessmentError) as e:
+    except (InvalidPredictionError, IncompleteAssessmentError, CalibrationMismatchError) as e:
         raise HTTPException(status_code=400, detail=str(e))
     except AssessmentAccessError as e:
         raise HTTPException(status_code=403, detail=str(e))
@@ -404,7 +419,8 @@ async def get_statistics(user: Dict = Depends(get_current_user)):
             "accuracy": 84.0,
             "average_confidence": 75.5,
             "average_brier_score": 0.123,
-            "average_bias_score": -0.045
+            "average_bias_score": -0.045,
+            "calibrated_exams": 8  // exams with confidence ratings (calibration on)
         }
     
     Status codes:
@@ -439,7 +455,8 @@ async def get_exam_trends(user: Dict = Depends(get_current_user)):
                     "average_confidence": 75.5,
                     "brier_score": 0.123,
                     "bias_score": -0.045,
-                    "total_questions": 5
+                    "total_questions": 5,
+                    "calibration_enabled": true  // false: confidence/Brier/bias are null
                 },
                 ...
             ]

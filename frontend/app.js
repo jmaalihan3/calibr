@@ -24,6 +24,7 @@ const state = {
     topicPredictions: {},       // Pre-exam predictions: unit -> number predicted correct
     pendingTopicPrediction: false, // Whether the topic prediction panel is open
     assessment: null,           // "pretest" during the study pre-test (study.js); null for practice
+    calibration: true,          // false: questions only (no confidence, no predictions); fixed per exam
     // Authentication state
     user: null,                 // Current user object (null if not authenticated)
     csrfToken: null,            // CSRF token for authenticated requests
@@ -79,6 +80,7 @@ function init() {
     // Home section: Topic picker and start exam button
     document.getElementById('topic-options').addEventListener('change', updateStartButton);
     document.getElementById('start-btn').addEventListener('click', startExam);
+    document.getElementById('calibration-toggle').addEventListener('change', updateCalibrationHint);
     loadTopics();
     
     // Exam section: Navigation buttons
@@ -297,6 +299,21 @@ function updateStartButton() {
 
 
 /**
+ * Keep the hint under the calibration switch in step with it: it says what the
+ * current setting does. (Read with the checkbox through aria-describedby, so no
+ * live announcement: the checkbox announces its own state.)
+ */
+const CALIBRATION_HINTS = {
+    on: 'Rate how sure you are of each answer and predict your score, then compare them with your results.',
+    off: 'Questions only: no confidence ratings, predictions or calibration results for this exam.'
+};
+function updateCalibrationHint() {
+    const on = document.getElementById('calibration-toggle').checked;
+    document.getElementById('calibration-hint').textContent = on ? CALIBRATION_HINTS.on : CALIBRATION_HINTS.off;
+}
+
+
+/**
  * Start a new exam by calling the API and loading questions.
  * Transitions from home to exam section.
  */
@@ -313,6 +330,8 @@ async function startExam() {
     // The guided first practice (onboarding tour) is labelled in History
     const guided = Boolean(window.calibrOnboarding && window.calibrOnboarding.isTourActive());
     if (guided) requestBody.guided = true;
+    // Calibration can be turned off for a practice, never for the guided one (it teaches calibration)
+    requestBody.calibration = guided || document.getElementById('calibration-toggle').checked;
     
     try {
         // Call API to start exam
@@ -345,6 +364,7 @@ async function startExam() {
         
         // Update state
         state.assessment = null;
+        state.calibration = data.calibration_enabled !== false;
         state.examId = data.exam_id;
         state.questions = data.questions;
         state.currentQuestionIndex = 0;
@@ -356,9 +376,16 @@ async function startExam() {
         hidePredictionPanel();
         
         // Ask for per-topic predictions before the first question
+        // (with calibration off there are none: go straight to the questions)
         showSection('exam-section', false);
-        emitStep('exam-started', { guided });
-        showTopicPredictionPanel();
+        emitStep('exam-started', { guided, calibration: state.calibration });
+        if (state.calibration) {
+            showTopicPredictionPanel();
+        } else {
+            hideTopicPredictionPanel();
+            renderQuestion();
+            focusElement(document.getElementById('question-text'));
+        }
         
     } catch (error) {
         console.error('Error starting exam:', error);
@@ -382,6 +409,7 @@ async function startExam() {
  */
 function startAssessment(data) {
     state.assessment = data.assessment;
+    state.calibration = true; // study assessments always collect confidence
     state.examId = data.exam_id;
     state.questions = data.questions;
     state.userAnswers = {};
@@ -706,8 +734,8 @@ function selectOption(optionIndex) {
         document.getElementById('error-message').style.display = 'none';
     }
     
-    // Show confidence modal if not already answered
-    if (state.userConfidence[question.id] === undefined) {
+    // Show confidence modal if not already answered (never with calibration off)
+    if (state.calibration && state.userConfidence[question.id] === undefined) {
         showConfidenceModal(optionIndex);
     }
 }
@@ -717,7 +745,8 @@ function selectOption(optionIndex) {
  * Validation helper: report what is missing on the current question and put
  * focus on the control that fixes it.
  *
- * @returns {boolean} true if the question has an answer and a confidence
+ * @returns {boolean} true if the question has an answer and, with calibration
+ *                    on, a confidence
  */
 function validateCurrentQuestion(action) {
     const question = state.questions[state.currentQuestionIndex];
@@ -729,7 +758,7 @@ function validateCurrentQuestion(action) {
         if (first) first.focus();
         return false;
     }
-    if (state.userConfidence[question.id] === undefined) {
+    if (state.calibration && state.userConfidence[question.id] === undefined) {
         showError(`Please indicate your confidence level before ${action}. Enter a number from 0 to 100 or use the slider.`);
         if (!state.pendingConfidence) showConfidenceModal(state.userAnswers[question.id]);
         document.getElementById('confidence-number').focus();
@@ -762,8 +791,9 @@ function submitExam() {
     // Validate that the last answer and its confidence are recorded
     if (!validateCurrentQuestion('submitting')) return;
     
-    // A study assessment has no score prediction: submit straight away
-    if (state.assessment) {
+    // A study assessment, or a practice with calibration off, has no score
+    // prediction: submit straight away
+    if (state.assessment || !state.calibration) {
         sendSubmission();
         return;
     }
@@ -865,11 +895,10 @@ async function sendSubmission() {
             headers: {
                 'Content-Type': 'application/json'
             },
-            body: JSON.stringify({ 
-                answers: answersForAPI,
-                confidence: confidenceForAPI,
-                predicted_score: state.predictedScore
-            })
+            // With calibration off the server accepts answers only
+            body: JSON.stringify(state.calibration
+                ? { answers: answersForAPI, confidence: confidenceForAPI, predicted_score: state.predictedScore }
+                : { answers: answersForAPI })
         });
         
         if (!response.ok) {
@@ -927,6 +956,7 @@ function renderResults(data) {
     const hasConfidence = data.average_confidence !== null && data.average_confidence !== undefined;
     const hasPrediction = data.predicted_score !== null && data.predicted_score !== undefined;
     const avgConfidence = hasConfidence ? parseFloat(data.average_confidence) : null;
+    const calibrationOff = data.calibration_enabled === false;
 
     // --- Summary: score, prediction, confidence in one row ---
     const stats = [];
@@ -1013,6 +1043,7 @@ function renderResults(data) {
         <h3 class="visually-hidden">Summary</h3>
         <p class="results-plain">${escapeHtml(plainLanguageSummary(data, accuracy, avgConfidence))}</p>
         <div class="result-stats" style="--stat-count: ${stats.length};">${stats.join('')}</div>
+        ${calibrationOff ? '<p class="results-calibration-off">Calibration was off for this practice.</p>' : ''}
         ${plotRows.length ? dotPlotHTML(plotRows, accuracy) : ''}
         ${noteSlotHTML('accuracy', 'Add a note about your score')}
         ${calibrationHTML}
@@ -1313,6 +1344,11 @@ function resetToHome() {
     state.topicPredictions = {};
     hidePredictionPanel();
     hideTopicPredictionPanel();
+    
+    // Calibration is on by default for every new exam; turning it off is a choice each time
+    state.calibration = true;
+    document.getElementById('calibration-toggle').checked = true;
+    updateCalibrationHint();
     
     // Reset start button (stays disabled if no topic is selected)
     updateStartButton();
@@ -2114,6 +2150,12 @@ async function loadStatistics() {
                     </div>
                 `;
             } else {
+                // Confidence and Brier come only from exams with calibration on
+                const fmt = (v, digits) => (v === null || v === undefined ? 'N/A' : v.toFixed(digits));
+                const calibrated = stats.calibrated_exams ?? stats.total_exams;
+                const coverage = calibrated < stats.total_exams
+                    ? `<div class="stat-note">From ${calibrated} of ${stats.total_exams} exams</div>`
+                    : '';
                 summaryDiv.innerHTML = `
                     <div class="stat-item">
                         <div class="stat-label">Total Exams</div>
@@ -2125,11 +2167,13 @@ async function loadStatistics() {
                     </div>
                     <div class="stat-item">
                         <div class="stat-label">Avg Confidence</div>
-                        <div class="stat-value">${stats.average_confidence ? stats.average_confidence.toFixed(1) : 'N/A'}<span class="stat-unit">%</span></div>
+                        <div class="stat-value">${fmt(stats.average_confidence, 1)}${stats.average_confidence == null ? '' : '<span class="stat-unit">%</span>'}</div>
+                        ${coverage}
                     </div>
                     <div class="stat-item">
                         <div class="stat-label">Brier Score</div>
-                        <div class="stat-value">${stats.average_brier_score ? stats.average_brier_score.toFixed(3) : 'N/A'}</div>
+                        <div class="stat-value">${fmt(stats.average_brier_score, 3)}</div>
+                        ${coverage}
                     </div>
                 `;
             }
@@ -2201,6 +2245,7 @@ function renderHistoryItem(exam) {
             <span class="history-item-details">
                 <span>${exam.total_questions} questions</span>
                 ${exam.is_guided ? '<span aria-hidden="true">•</span><span class="history-guided">Guided practice</span>' : ''}
+                ${exam.calibration_enabled === false ? '<span aria-hidden="true">•</span><span class="history-calibration-off">Accuracy only</span>' : ''}
                 ${exam.predicted_score !== null && exam.predicted_score !== undefined
                     ? `<span aria-hidden="true">•</span><span>Predicted ${exam.predicted_score}/${exam.total_questions}</span>`
                     : ''}
@@ -2301,6 +2346,7 @@ async function loadPerformanceCharts() {
                 renderPerformanceChart(trends);
                 renderCalibrationChart(trends);
                 renderChartDataTable(trends);
+                renderCalibrationCoverage(trends);
             } else {
                 // Hide chart section if not enough data
                 chartSection.style.display = 'none';
@@ -2352,6 +2398,20 @@ function setupChartToggle() {
 
 
 /**
+ * Under the calibration charts: say which exams they cover when some were
+ * taken with calibration off (those exams keep their number but have no point).
+ */
+function renderCalibrationCoverage(trends) {
+    const note = document.getElementById('calibration-coverage');
+    const calibrated = trends.filter(t => t.calibration_enabled !== false).length;
+    note.hidden = calibrated === trends.length;
+    note.textContent = calibrated === 0
+        ? 'None of your exams had calibration on, so there is nothing to plot yet.'
+        : `Based on ${calibrated} of ${trends.length} exams. Exams taken with calibration off have no point here.`;
+}
+
+
+/**
  * Text alternative for the history charts: one row per exam with every plotted value.
  */
 function renderChartDataTable(trends) {
@@ -2359,7 +2419,7 @@ function renderChartDataTable(trends) {
     const signed = (v) => (v === null || v === undefined ? '—' : `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(3)}`);
     const rows = trends.map(t => `
         <tr>
-            <th scope="row">Exam ${escapeHtml(t.exam_number)}</th>
+            <th scope="row">Exam ${escapeHtml(t.exam_number)}${t.calibration_enabled === false ? ' <small>(calibration off)</small>' : ''}</th>
             <td>${fmt(t.accuracy, 1)}%</td>
             <td>${fmt(t.average_confidence, 1)}%</td>
             <td>${t.predicted_percentage === null || t.predicted_percentage === undefined ? '—' : `${fmt(t.predicted_percentage, 1)}%`}</td>
@@ -2421,6 +2481,7 @@ function renderPerformanceChart(trends) {
                     backgroundColor: 'rgba(74, 158, 255, 0.1)',
                     borderWidth: 2,
                     tension: 0.3,
+                    spanGaps: true, // exams with calibration off have no confidence
                     fill: true
                 },
                 // Exam-level predicted score (only exams with a prediction have points)
@@ -2603,6 +2664,7 @@ function renderCalibrationChart(trends) {
                 backgroundColor: withAlpha(c.amber, 0.12),
                 borderWidth: 2,
                 tension: 0.3,
+                spanGaps: true, // exams with calibration off have no point
                 fill: 'origin'
             }]
         },
@@ -2635,6 +2697,7 @@ function renderCalibrationChart(trends) {
                 borderColor: c.purple,
                 borderWidth: 2,
                 tension: 0.3,
+                spanGaps: true, // exams with calibration off have no point
                 fill: {
                     target: 'origin',
                     above: withAlpha(c.amber, 0.15),  // overconfident
@@ -2688,8 +2751,16 @@ const NOTE_FIXED_ASSOCIATIONS = [
     { value: 'calibration', label: 'Confidence & Calibration', pickerLabel: 'Confidence & calibration' }
 ];
 
+/** The assessment-level choices for this attempt: no "calibration" when it was taken with calibration off. */
+function noteFixedAssociations() {
+    return notesState.calibrationEnabled
+        ? NOTE_FIXED_ASSOCIATIONS
+        : NOTE_FIXED_ASSOCIATIONS.filter(o => o.value !== 'calibration');
+}
+
 const notesState = {
     examId: null,          // Attempt whose notes are shown
+    calibrationEnabled: true, // false when the attempt was taken with calibration off
     notes: [],             // Saved notes for that attempt
     topics: [],            // [{unit, name, title, questions: [{value, number, title, isCorrect, confidence}]}]
     metricHints: {},       // association value -> short figure shown in the picker (e.g. '6 / 10')
@@ -2849,7 +2920,7 @@ function createAssociationPicker(host, { value = 'general', labelledBy, onChange
         const { topic: selectedTopic } = locateAssociation(st.value);
         let html = `<div class="assoc-col" data-col="root" role="listbox" aria-label="Assessment">
             <div class="assoc-col-head">Assessment</div>`;
-        NOTE_FIXED_ASSOCIATIONS.forEach(o => {
+        noteFixedAssociations().forEach(o => {
             html += optionHTML({
                 key: `a:${o.value}`, main: escapeHtml(o.pickerLabel),
                 aside: escapeHtml(notesState.metricHints[o.value] || ''), selected: st.value === o.value
@@ -3490,6 +3561,7 @@ async function loadNotesForResults(data) {
 
     // Picker tree: topics and questions as numbered on the results page
     notesState.topics = buildAssociationTree(data);
+    notesState.calibrationEnabled = data.calibration_enabled !== false;
     notesState.metricHints = {
         accuracy: data.total ? `${data.score} / ${data.total}` : '',
         calibration: data.brier_score != null ? `Brier ${Number(data.brier_score).toFixed(2)}` : ''
